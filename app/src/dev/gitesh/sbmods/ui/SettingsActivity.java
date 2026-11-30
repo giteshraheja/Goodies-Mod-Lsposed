@@ -2182,7 +2182,7 @@ public final class SettingsActivity extends Activity {
                 + "are registered over Wi-Fi, airplane mode goes on. Wi-Fi stays on, so calls, SMS and the internet keep working; the mobile radio, "
                 + "which uses the most power when the signal is weak, rests. When the Wi-Fi goes away, airplane mode goes off at once. "
                 + "If calls don't come back over Wi-Fi within a minute, airplane mode goes off and it waits for the next connection. "
-                + "Turning airplane mode off yourself stops it until you reconnect. After a restart of the phone it switches airplane mode off "
+                + "Turning airplane mode off yourself stops it until you reconnect. When the phone restarts it switches airplane mode off first "
                 + "and starts again. Nothing happens during a call or while the hotspot is on. Emergency calls still work. "
                 + "Needs a SIM with Wi-Fi calling (VoWiFi) from your carrier. No polling: it only reacts to Wi-Fi and Wi-Fi calling changes.");
     }

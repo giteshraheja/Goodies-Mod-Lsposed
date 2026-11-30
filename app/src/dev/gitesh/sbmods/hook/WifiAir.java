@@ -63,6 +63,15 @@ final class WifiAir {
         } catch (Throwable t) { Log.w("wifi-air rescue: " + t); }
     }
 
+    private static void shutdown() {
+        try {
+            if (Global.gint(ctx, SET, 0) != 1) return;
+            Global.gput(ctx, SET, "0");
+            if (Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) setApm(ctx, false);
+            Log.i("wifi-air: phone shutting down - airplane mode off");
+        } catch (Throwable t) { Log.w("wifi-air shutdown: " + t); }
+    }
+
     static void start(Context c) {
         if (started) return;
         started = true;
@@ -75,6 +84,13 @@ final class WifiAir {
             for (String k : new String[]{ON, SSIDS, WAIT, Settings.Global.AIRPLANE_MODE_ON})
                 ctx.getContentResolver().registerContentObserver(Settings.Global.getUriFor(k), false, o);
         } catch (Throwable t) { Log.w("wifi-air observer: " + t); }
+        // reboot / power off: switch airplane mode off BEFORE the phone goes down (the setting is saved at once, so the phone starts
+        // with its mobile network). A soft reboot gives no warning: rescue() at the next start covers that.
+        try {
+            ctx.registerReceiver(new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, android.content.Intent i) { shutdown(); }
+            }, new android.content.IntentFilter(android.content.Intent.ACTION_SHUTDOWN), null, h, Context.RECEIVER_EXPORTED);
+        } catch (Throwable t) { Log.w("wifi-air shutdown receiver: " + t); }
         if (on()) hookUp();
         else Global.gset(ctx, STATUS, "Off");
     }
