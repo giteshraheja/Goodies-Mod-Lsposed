@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2025-2026 Gitesh Raheja
+package dev.gitesh.sbmods.hook;
+
+import android.content.Context;
+import android.database.ContentObserver;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.Uri;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.telephony.AccessNetworkConstants;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
+import android.telephony.ims.ImsMmTelManager;
+import android.telephony.ims.ImsReasonInfo;
+import android.telephony.ims.ImsRegistrationAttributes;
+import android.telephony.ims.RegistrationManager;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * "Airplane mode on Wi-Fi": on a chosen Wi-Fi, switch Wi-Fi calling on, wait the chosen time, and once calls are registered over
+ * Wi-Fi, turn airplane mode on (Wi-Fi stays on, so calls and SMS keep working over Wi-Fi). Wi-Fi gone = airplane mode off at once.
+ * Only events (network callback, IMS registration callback, setting observers): no polling, no alarms.
+ * Global keys: sbmods_wa (on), sbmods_wa_ssids (URL-encoded, comma separated), sbmods_wa_wait (s); ours: sbmods_wa_set, sbmods_wa_status.
+ */
+final class WifiAir {
+    private WifiAir() {}
+
+    private static final String ON = "sbmods_wa", SSIDS = "sbmods_wa_ssids", WAIT = "sbmods_wa_wait", SET = "sbmods_wa_set", STATUS = "sbmods_wa_status";
+    private static final long SETTLE_MS = 10_000L;      // registered over Wi-Fi -> airplane mode within 30 s
+    private static final long LOST_MS = 5_000L;         // a Wi-Fi blip shorter than this does not end airplane mode
+    private static final long REREG_MS = 60_000L;       // airplane on but calls not back on Wi-Fi by then: airplane off
+    private static final long APM_GRACE_MS = 30_000L;   // Wi-Fi reconnecting right after airplane mode went on
+    private static final long BUSY_RETRY_MS = 60_000L;  // in a call / hotspot on: look again
+
+    private static Context ctx;
+    private static Handler h;
+    private static boolean started, hooked;
+    private static Network wifi;
+    private static String ssid;
+    private static long settleAt, apmAt;
+    private static boolean paused;           // the owner turned airplane mode off on this Wi-Fi: wait for the next connection
+    private static int expectApm = -1;       // our own airplane change, so the observer does not read it as the owner's
+    private static final Map<Integer, Integer> reg = new HashMap<>();   // subId -> transport (-1 = not registered)
+    private static final Map<Integer, RegistrationManager.RegistrationCallback> cbs = new HashMap<>();
+
+    /** First thing at every status bar start (also when the rest of the mod stays off): airplane mode we left on is switched off, so a
+     *  reboot or soft reboot never leaves the phone without its mobile network. The normal flow turns it on again later. */
+    static void rescue(Context c) {
+        try {
+            if (Global.gint(c, SET, 0) != 1) return;
+            Global.gput(c, SET, "0");
+            if (Global.gint(c, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) { setApm(c, false); Log.i("wifi-air: start: airplane mode we had turned on is off again"); }
+        } catch (Throwable t) { Log.w("wifi-air rescue: " + t); }
+    }
+
+    static void start(Context c) {
+        if (started) return;
+        started = true;
+        ctx = c;
+        h = new Handler(Looper.getMainLooper());
+        try {
+            ContentObserver o = new ContentObserver(h) {
+                @Override public void onChange(boolean self, Uri u) { onSetting(u); }
+            };
+            for (String k : new String[]{ON, SSIDS, WAIT, Settings.Global.AIRPLANE_MODE_ON})
+                ctx.getContentResolver().registerContentObserver(Settings.Global.getUriFor(k), false, o);
+        } catch (Throwable t) { Log.w("wifi-air observer: " + t); }
+        if (on()) hookUp();
+        else Global.gset(ctx, STATUS, "Off");
+    }
+
+    private static boolean on() { return Global.gint(ctx, ON, 0) == 1; }
+
+    /** Callbacks only once the feature is first switched on (nothing at all is registered for owners who never use it). */
+    private static void hookUp() {
+        if (hooked) return;
+        hooked = true;
+        try {
+            ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
+            NetworkRequest rq = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+            cm.registerNetworkCallback(rq, new ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
+                // (runs on h; signal-strength changes also land here: only a new network or name does anything)
+                @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities nc) {
+                    String s = null;
+                    if (nc.getTransportInfo() instanceof WifiInfo) s = clean(((WifiInfo) nc.getTransportInfo()).getSSID());
+                    if (n.equals(wifi) && (s == null || s.equals(ssid)) && !tLost.set) return;
+                    if (s == null) s = currentSsid();
+                    wifiUp(n, s);
+                }
+                @Override public void onLost(Network n) { wifiLost(n); }
+            }, h);
+        } catch (Throwable t) { Log.w("wifi-air network callback: " + t); }
+        try {
+            SubscriptionManager sm = ctx.getSystemService(SubscriptionManager.class);
+            sm.addOnSubscriptionsChangedListener(ctx.getMainExecutor(), new SubscriptionManager.OnSubscriptionsChangedListener() {
+                @Override public void onSubscriptionsChanged() { h.post(WifiAir::watchSims); }
+            });
+        } catch (Throwable t) { Log.w("wifi-air sims: " + t); watchSims(); }
+    }
+
+    private static ImsMmTelManager mmtel(int sub) {
+        return ctx.getSystemService(android.telephony.ims.ImsManager.class).getImsMmTelManager(sub);
+    }
+
+    private static List<SubscriptionInfo> sims() {
+        try { return ctx.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoList(); } catch (Throwable t) { return null; }
+    }
+
+    /** One IMS registration callback per active SIM; tells us when calls are registered over Wi-Fi (WLAN) or the mobile network. */
+    private static void watchSims() {
+        List<SubscriptionInfo> l = sims();
+        java.util.Set<Integer> now = new java.util.HashSet<>();
+        if (l != null) for (SubscriptionInfo si : l) now.add(si.getSubscriptionId());
+        for (Integer id : new java.util.ArrayList<>(cbs.keySet())) if (!now.contains(id)) {
+            try { mmtel(id).unregisterImsRegistrationCallback(cbs.get(id)); } catch (Throwable ignored) {}
+            cbs.remove(id); reg.remove(id);
+        }
+        for (Integer id : now) {
+            if (cbs.containsKey(id)) continue;
+            final int sub = id;
+            RegistrationManager.RegistrationCallback cb = new RegistrationManager.RegistrationCallback() {
+                @Override public void onRegistered(ImsRegistrationAttributes a) { h.post(() -> imsReg(sub, a.getTransportType())); }
+                @Override public void onRegistering(ImsRegistrationAttributes a) { h.post(() -> imsReg(sub, -1)); }
+                @Override public void onUnregistered(ImsReasonInfo r) { h.post(() -> imsReg(sub, -1)); }
+                @Override public void onTechnologyChangeFailed(int t, ImsReasonInfo r) {}
+            };
+            try {
+                mmtel(sub).registerImsRegistrationCallback(ctx.getMainExecutor(), cb);
+                cbs.put(sub, cb);
+                if (!reg.containsKey(sub)) reg.put(sub, -1);
+            } catch (Throwable t) { Log.w("wifi-air ims " + sub + ": " + t); }
+        }
+        eval();
+    }
+
+    private static void imsReg(int sub, int transport) {
+        Integer old = reg.put(sub, transport);
+        if (old == null || old != transport) Log.i("wifi-air: SIM (id " + sub + ") calls " + (transport == AccessNetworkConstants.TRANSPORT_TYPE_WLAN ? "on Wi-Fi" : transport == -1 ? "not registered" : "on mobile"));
+        eval();
+    }
+
+    /** Every active SIM has its calls registered over Wi-Fi. */
+    private static boolean callsOnWifi() {
+        if (reg.isEmpty()) return false;
+        for (int t : reg.values()) if (t != AccessNetworkConstants.TRANSPORT_TYPE_WLAN) return false;
+        return true;
+    }
+
+    private static void wifiUp(Network n, String s) {
+        boolean fresh = ssid == null || (s != null && !s.equals(ssid));   // same Wi-Fi back after a blip: keep the wait already done
+        wifi = n;
+        if (s != null) ssid = s;
+        cancel(tLost);
+        if (fresh) {
+            settleAt = System.currentTimeMillis() + Math.max(0, Global.gint(ctx, WAIT, 120)) * 1000L;
+            paused = false;
+            Log.i("wifi-air: Wi-Fi " + ssid + (allowed() ? " (chosen)" : " (not chosen)"));
+            ensureWfc();
+        }
+        eval();
+    }
+
+    private static void wifiLost(Network n) {
+        if (wifi == null || !wifi.equals(n)) return;
+        wifi = null;
+        long grace = Global.gint(ctx, SET, 0) == 1 && System.currentTimeMillis() - apmAt < APM_GRACE_MS ? APM_GRACE_MS : LOST_MS;
+        arm(tLost, grace);
+    }
+
+    private static final T tLost = new T(() -> {
+        if (wifi != null) return;
+        ssid = null; paused = false;
+        Log.i("wifi-air: Wi-Fi gone");
+        eval();
+    });
+
+    private static void onSetting(Uri u) {
+        String k = u == null ? "" : u.getLastPathSegment();
+        if (Settings.Global.AIRPLANE_MODE_ON.equals(k)) {
+            int apm = Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0);
+            if (apm == expectApm) { expectApm = -1; return; }
+            // the owner changed it: airplane off while ours = stop for this Wi-Fi; airplane on = theirs, we leave it alone
+            if (apm == 0 && Global.gint(ctx, SET, 0) == 1) { Global.gput(ctx, SET, "0"); paused = wifi != null; Log.i("wifi-air: airplane mode turned off by hand - waiting for the next Wi-Fi connection"); }
+        } else if (ON.equals(k) && on()) {
+            hookUp();
+            paused = false;   // switching it on is a fresh start
+            if (wifi != null) settleAt = System.currentTimeMillis() + Math.max(0, Global.gint(ctx, WAIT, 120)) * 1000L;
+            ensureWfc();
+        }
+        eval();
+    }
+
+    private static final Runnable EVAL = WifiAir::eval;
+    private static final T tWait = new T(WifiAir::eval), tGo = new T(WifiAir::go);
+
+    /** A one-off alarm that also fires while the phone sleeps (each fires at most once per Wi-Fi connection); plain Handler delays
+     *  stop in deep sleep, which could leave airplane mode on after Wi-Fi is gone. */
+    private static final class T implements android.app.AlarmManager.OnAlarmListener {
+        final Runnable r; boolean set;
+        T(Runnable r) { this.r = r; }
+        @Override public void onAlarm() { set = false; try { r.run(); } catch (Throwable t) { Log.w("wifi-air timer: " + t); } }
+    }
+
+    private static void arm(T t, long delayMs) {
+        try {
+            android.app.AlarmManager am = ctx.getSystemService(android.app.AlarmManager.class);
+            am.cancel(t);
+            am.setExact(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + delayMs, "sbmods:wifi-air", t, h);
+            t.set = true;
+        } catch (Throwable e) { Log.w("wifi-air alarm: " + e); h.postDelayed(t::onAlarm, delayMs); t.set = true; }
+    }
+
+    private static void cancel(T t) {
+        if (!t.set) return;
+        t.set = false;
+        try { ctx.getSystemService(android.app.AlarmManager.class).cancel(t); } catch (Throwable ignored) {}
+    }
+
+    private static void eval() {
+        try { evalInner(); } catch (Throwable t) { Log.w("wifi-air: " + t); }
+    }
+
+    private static void evalInner() {
+        h.removeCallbacks(EVAL);
+        boolean ours = Global.gint(ctx, SET, 0) == 1;
+        boolean apm = Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
+        if (!on() || wifi == null || !allowed()) {
+            cancel(tWait); cancel(tGo); cancel(tRereg);
+            if (ours) { Global.gput(ctx, SET, "0"); if (apm) { setApm(ctx, false); Log.i("wifi-air: airplane mode off (" + (!on() ? "switched off" : wifi == null ? "Wi-Fi gone" : "not a chosen Wi-Fi") + ")"); } }
+            status(!on() ? "Off" : wifi == null ? "Waiting for a chosen Wi-Fi" : "Connected to " + ssid + ", which is not chosen");
+            return;
+        }
+        if (ours) {
+            if (!apm) { Global.gput(ctx, SET, "0"); return; }   // (the observer handles a change by hand)
+            if (callsOnWifi()) { cancel(tRereg); status("Airplane mode on, calls and SMS over Wi-Fi (" + ssid + ")"); }
+            else { status("Airplane mode on, Wi-Fi calling reconnecting"); if (!tRereg.set) arm(tRereg, REREG_MS); }
+            return;
+        }
+        if (paused) { status("Paused on " + ssid + " (airplane mode was turned off by hand)"); return; }
+        if (apm) { status("Airplane mode is already on"); return; }
+        if (busy()) { status("Waiting: a call or the hotspot is on"); h.postDelayed(EVAL, BUSY_RETRY_MS); return; }
+        long left = settleAt - System.currentTimeMillis();
+        if (left > 0) { cancel(tGo); status("On " + ssid + ": airplane mode in " + ((left + 59_999) / 60_000) + " min"); arm(tWait, left); return; }
+        if (!callsOnWifi()) { cancel(tGo); status("On " + ssid + ": waiting for Wi-Fi calling to register"); return; }   // the IMS callback calls eval()
+        status("Wi-Fi calling ready: airplane mode in a few seconds");
+        if (!tGo.set) arm(tGo, SETTLE_MS);
+    }
+
+    /** The settle time is over: check everything once more, then airplane mode on. */
+    private static void go() {
+        try {
+            if (!on() || wifi == null || !allowed() || paused || busy() || !callsOnWifi()) { eval(); return; }
+            if (Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) { eval(); return; }
+            // Wi-Fi must stay on in airplane mode (Android remembers this per phone; it is what the owner's own Wi-Fi switch in airplane mode sets)
+            if (Global.sint(ctx, "wifi_apm_state", 0) != 1) Global.sput(ctx, "wifi_apm_state", "1");
+            Global.gput(ctx, SET, "1");
+            apmAt = System.currentTimeMillis();
+            setApm(ctx, true);
+            Log.i("wifi-air: airplane mode on (" + ssid + ")");
+        } catch (Throwable t) { Log.w("wifi-air go: " + t); }
+        eval();
+    }
+
+    /** Airplane mode on but calls did not come back over Wi-Fi: the owner would miss calls, so airplane off until the next connection. */
+    private static final T tRereg = new T(() -> {
+        if (Global.gint(ctx, SET, 0) != 1 || callsOnWifi()) return;
+        Global.gput(ctx, SET, "0");
+        paused = true;
+        setApm(ctx, false);
+        Log.w("wifi-air: calls did not register over Wi-Fi in airplane mode - airplane off, paused until the next Wi-Fi connection");
+        status("Stopped: Wi-Fi calling did not work in airplane mode");
+    });
+
+    private static void ensureWfc() {
+        if (!on() || wifi == null || !allowed()) return;
+        List<SubscriptionInfo> l = sims();
+        if (l == null) return;
+        for (SubscriptionInfo si : l) {
+            try {
+                ImsMmTelManager m = mmtel(si.getSubscriptionId());
+                if (m.isVoWiFiSettingEnabled()) continue;
+                ImsMmTelManager.class.getMethod("setVoWiFiSettingEnabled", boolean.class).invoke(m, true);
+                Log.i("wifi-air: Wi-Fi calling switched on for SIM " + (si.getSimSlotIndex() + 1));
+            } catch (Throwable t) { Log.w("wifi-air wfc " + si.getSubscriptionId() + ": " + t); }
+        }
+    }
+
+    private static boolean busy() {
+        try {
+            android.telecom.TelecomManager tm = ctx.getSystemService(android.telecom.TelecomManager.class);
+            if (tm != null && tm.isInCall()) return true;
+        } catch (Throwable ignored) {}
+        try {
+            WifiManager wm = ctx.getSystemService(WifiManager.class);
+            if ((Boolean) WifiManager.class.getMethod("isWifiApEnabled").invoke(wm)) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean allowed() {
+        if (ssid == null) return false;
+        String list = Global.gstr(ctx, SSIDS);
+        if (list == null || list.isEmpty()) return false;
+        for (String e : list.split(",")) {
+            try { if (ssid.equals(java.net.URLDecoder.decode(e, "UTF-8"))) return true; } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
+    private static String currentSsid() {
+        try { return clean(ctx.getSystemService(WifiManager.class).getConnectionInfo().getSSID()); } catch (Throwable t) { return null; }
+    }
+
+    private static String clean(String s) {
+        if (s == null || s.isEmpty() || s.equals(WifiManager.UNKNOWN_SSID)) return null;
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
+        return s;
+    }
+
+    private static void status(String s) { Global.gset(ctx, STATUS, s); }
+
+    private static void setApm(Context c, boolean on) {
+        expectApm = on ? 1 : 0;
+        try {
+            ConnectivityManager.class.getMethod("setAirplaneMode", boolean.class).invoke(c.getSystemService(ConnectivityManager.class), on);
+        } catch (Throwable t) { expectApm = -1; Log.w("wifi-air airplane " + on + ": " + t); }
+    }
+}

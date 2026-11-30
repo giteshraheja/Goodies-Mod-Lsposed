@@ -693,7 +693,7 @@ public final class SettingsActivity extends Activity {
                 break;
             }
             case T_GESTURES: buildGestures(); buildNotifs(); buildCheatSheet(); break;
-            case T_BATTERY: buildScreenSpeed(); buildSleep(); buildLimits(); break;
+            case T_BATTERY: buildScreenSpeed(); buildSleep(); buildWifiAir(); buildLimits(); break;
             case T_APPS: buildSmart(); buildGames(); buildGraphics(); buildRules(); buildSpared(); buildPanel(); buildOverviewChips(); buildKeptApps(); break;
             case T_HELP: buildRightNow(); buildSelfCheck(); buildHelper(); buildFixes(); buildBackup(); buildStartOver(); break;
             default: buildLayout(); buildBack(); buildScreenCare(); break;
@@ -2145,6 +2145,109 @@ public final class SettingsActivity extends Activity {
                 + "Sooner is about 10 minutes, Soonest about 3. Picking up or moving the phone wakes it as usual, and calls and alarm clocks still work. "
                 + "Messages from apps that don't use Google's push service can arrive a little late while the phone sleeps. "
                 + "The gain is small: check the sleep report on the Battery page of the Recent apps panel after a night. Needs root; nothing runs in the background.");
+    }
+
+    private static final String[] WA_WAITS = {"1 min", "2 min", "5 min", "10 min"};
+    private static final int[] WA_SECS = {60, 120, 300, 600};
+
+    /** The Wi-Fi networks chosen for "Airplane mode on Wi-Fi" (stored URL-encoded, comma separated: names may hold any character). */
+    private java.util.List<String> waChosen() {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (String e : glStr("sbmods_wa_ssids").split(",")) {
+            if (e.isEmpty()) continue;
+            try { l.add(java.net.URLDecoder.decode(e, "UTF-8")); } catch (Throwable ignored) {}
+        }
+        return l;
+    }
+
+    /** Airplane mode while on a chosen Wi-Fi, with calls and SMS over Wi-Fi calling. The status bar part does the work (events only). */
+    private void buildWifiAir() {
+        group("wifiair", "Airplane mode on Wi-Fi", null, false);
+        final boolean on = gl("sbmods_wa", 0) == 1;
+        final java.util.List<String> chosen = waChosen();
+        switchRow("Airplane mode on chosen Wi-Fi", "Calls and SMS keep working over Wi-Fi calling", on, v -> {
+            if (v && chosen.isEmpty()) { putGl("sbmods_wa", "1"); pickWifiAir(); }
+            else putGl("sbmods_wa", v ? "1" : "0");
+        });
+        divider();
+        actionRow("Wi-Fi networks", chosen.isEmpty() ? "None chosen yet" : android.text.TextUtils.join(", ", chosen), cAccent, v -> pickWifiAir());
+        divider();
+        int w = gl("sbmods_wa_wait", 120), wi = 1;
+        for (int i = 0; i < WA_SECS.length; i++) if (WA_SECS[i] == w) wi = i;
+        segmentedBlock("Wait after connecting", WA_WAITS, wi, i -> putGl("sbmods_wa_wait", String.valueOf(WA_SECS[i])));
+        divider();
+        String st = glStr("sbmods_wa_status");
+        statusRow("Right now", on ? (st.isEmpty() ? "Starting" : st) : "Off");
+        endGroup("On a chosen Wi-Fi, Wi-Fi calling is switched on, then after the wait (so a short visit doesn't count) and once your calls "
+                + "are registered over Wi-Fi, airplane mode goes on. Wi-Fi stays on, so calls, SMS and the internet keep working; the mobile radio, "
+                + "which uses the most power when the signal is weak, rests. When the Wi-Fi goes away, airplane mode goes off at once. "
+                + "If calls don't come back over Wi-Fi within a minute, airplane mode goes off and it waits for the next connection. "
+                + "Turning airplane mode off yourself stops it until you reconnect. After a restart of the phone it switches airplane mode off "
+                + "and starts again. Nothing happens during a call or while the hotspot is on. Emergency calls still work. "
+                + "Needs a SIM with Wi-Fi calling (VoWiFi) from your carrier. No polling: it only reacts to Wi-Fi and Wi-Fi calling changes.");
+    }
+
+    /** Pick the Wi-Fi networks: the saved ones (root: cmd wifi list-networks), the current one first. */
+    private void pickWifiAir() {
+        new Thread(() -> {
+            String list = Helper.rootOut("cmd wifi list-networks 2>/dev/null");
+            String stat = Helper.rootOut("cmd wifi status 2>/dev/null | grep -m1 'connected to'");
+            runOnUiThread(() -> {
+                if (list == null) { Toast.makeText(this, "Root access was not granted to this app", Toast.LENGTH_LONG).show(); return; }
+                final java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+                String cur = null;
+                if (stat != null) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("connected to \"(.*)\"").matcher(stat);
+                    if (m.find()) { cur = m.group(1); names.add(cur); }
+                }
+                java.util.regex.Pattern row = java.util.regex.Pattern.compile("^\\s*\\d+\\s+(.+?)\\s{2,}\\S+\\s*$");
+                for (String line : list.split("\\n")) {
+                    java.util.regex.Matcher m = row.matcher(line);
+                    if (m.find()) names.add(m.group(1));
+                }
+                final java.util.List<String> chosen = waChosen();
+                for (String c : chosen) names.add(c);
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setPadding(0, 0, 0, dp(Ui.S2));
+                final java.util.Map<String, Ui.Switch> sws = new java.util.LinkedHashMap<>();
+                for (String n : names) {
+                    LinearLayout r = new LinearLayout(this);
+                    r.setGravity(Gravity.CENTER_VERTICAL);
+                    r.setPadding(dp(Ui.S5), dp(Ui.S1), dp(Ui.S3), dp(Ui.S1));
+                    r.setMinimumHeight(dp(Ui.TAP));
+                    TextView t = Ui.text(this, n.equals(cur) ? n + "  (connected)" : n, Ui.T_BODY, pal.tx, n.equals(cur) ? 700 : 500);
+                    r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                    Ui.Switch sw = new Ui.Switch(this, pal);
+                    sw.setChecked(chosen.contains(n));
+                    sw.setContentDescription(n);
+                    r.addView(sw);
+                    r.setOnClickListener(v -> sw.toggle());
+                    sws.put(n, sw);
+                    col.addView(r);
+                }
+                if (names.isEmpty()) {
+                    TextView none = Ui.text(this, "No saved Wi-Fi networks found.", Ui.T_BODY, pal.tx2, 400);
+                    none.setPadding(dp(Ui.S5), dp(Ui.S2), dp(Ui.S5), dp(Ui.S2));
+                    col.addView(none);
+                }
+                android.widget.ScrollView sv = new android.widget.ScrollView(this);
+                sv.addView(col);
+                new Ui.Dlg(this, pal).title("Wi-Fi networks")
+                        .message("Airplane mode goes on only on the networks switched on here. Pick ones that are steady, like home.")
+                        .view(sv)
+                        .button(0, "Cancel", null)
+                        .button(2, "Save", () -> {
+                            java.util.List<String> enc = new java.util.ArrayList<>();
+                            for (java.util.Map.Entry<String, Ui.Switch> e : sws.entrySet()) {
+                                if (!e.getValue().isChecked()) continue;
+                                try { enc.add(java.net.URLEncoder.encode(e.getKey(), "UTF-8")); } catch (Throwable ignored) {}
+                            }
+                            putGl("sbmods_wa_ssids", android.text.TextUtils.join(",", enc));
+                        })
+                        .show();
+            });
+        }).start();
     }
 
     private void setSleepMode(int mode) {

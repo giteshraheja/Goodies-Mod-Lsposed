@@ -175,6 +175,7 @@ public final class Controller {
                 .getSharedPreferences("sbmods", Context.MODE_PRIVATE);
 
         registerControlReceiver();
+        WifiAir.rescue(ctx);   // before the crash guard: airplane mode we left on must never outlive a restart, even with the mod off
 
         // old debugging notes from earlier test builds
         try { android.content.SharedPreferences.Editor de = prefs.edit(); for (String k : prefs.getAll().keySet()) if (k.startsWith("dbg_")) de.remove(k); de.apply(); } catch (Throwable ignored) {}
@@ -266,6 +267,7 @@ public final class Controller {
         if (cfg.wxEnabled && wxOld()) askWeather(5000);
         Smart.apply(ctx, prefs, cfg.smartOn);
         ScreenSaver.start(ctx, main);
+        WifiAir.start(ctx);
         Log.i("initialised v" + VERSION + ", clockId=" + Integer.toHexString(clockId));
     }
 
