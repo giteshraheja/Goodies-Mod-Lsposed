@@ -692,7 +692,7 @@ public final class SettingsActivity extends Activity {
                 sectionChips(new String[]{"Clock", "Temperature", "Weather", "Wallpaper"}, new int[]{a0, a1, a2, a3});
                 break;
             }
-            case T_GESTURES: buildGestures(); buildNotifs(); buildCheatSheet(); break;
+            case T_GESTURES: buildGestures(); buildNotifs(); buildSnooze(); buildCheatSheet(); break;
             case T_BATTERY: buildScreenSpeed(); buildSleep(); buildWifiAir(); buildLimits(); break;
             case T_APPS: buildSmart(); buildGames(); buildGraphics(); buildRules(); buildSpared(); buildPanel(); buildOverviewChips(); buildKeptApps(); break;
             case T_HELP: buildRightNow(); buildSelfCheck(); buildHelper(); buildFixes(); buildBackup(); buildStartOver(); break;
@@ -774,6 +774,64 @@ public final class SettingsActivity extends Activity {
         switchRow("Keep silent ones small", "Silent notifications stay closed. The lock screen and pop-ups always stay small.",
                 cfg.openSkipSilent, v -> { cfg.openSkipSilent = v; apply(); });
         endGroup("Changes apply the next time the notification panel updates. Open it again, or wait for a new notification.");
+    }
+
+    private static final int[] SNZ_MIN = {5, 10, 15, 30, 60, 120, 180, 240, 300, 360, 480, 720, 960, 1440, 2880};
+    private static final int[] SNZ_DEF = {15, 30, 60, 120};   // Android's own choices
+    private static final String[] SNZ_MODES = {"Samsung's: tap shows times", "Tap snoozes, hold shows times", "Tap shows times, hold snoozes"};
+
+    private static String snzLabel(int m) { return m < 60 ? m + " min" : (m / 60) + (m >= 120 ? " hours" : " hour"); }
+
+    /** [default, o1..o4] from the global notification_snooze_options (Samsung shows at most 4). */
+    private int[] snzRead() {
+        int[] r = {SNZ_DEF[2], SNZ_DEF[0], SNZ_DEF[1], SNZ_DEF[2], SNZ_DEF[3]};
+        for (String kv : glStr("notification_snooze_options").split(",")) {
+            String[] p = kv.split("=", 2);
+            if (p.length < 2) continue;
+            try {
+                if (p[0].trim().equals("default")) r[0] = Integer.parseInt(p[1].trim());
+                else if (p[0].trim().equals("options_array")) {
+                    String[] a = p[1].split(":");
+                    for (int i = 0; i < 4 && i < a.length; i++) r[i + 1] = Integer.parseInt(a[i].trim());
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        return r;
+    }
+
+    private void snzWrite(int[] r) {
+        putGl("notification_snooze_options", "default=" + r[0] + ",options_array=" + r[1] + ":" + r[2] + ":" + r[3] + ":" + r[4]);
+    }
+
+    /** Snooze card (Taps tab): Samsung's 4 snooze times + default, and the one-tap button beside the bell. */
+    private void buildSnooze() {
+        group("snooze", "Snooze", null, true);
+        final int[] r = snzRead();
+        cardResetAction(() -> { putGl("sbmods_snooze1", "1"); snzWrite(new int[]{SNZ_DEF[2], SNZ_DEF[0], SNZ_DEF[1], SNZ_DEF[2], SNZ_DEF[3]}); });
+        choiceRow("Snooze bell", SNZ_MODES, Math.max(0, Math.min(2, gl("sbmods_snooze1", 1))), i -> putGl("sbmods_snooze1", String.valueOf(i)));
+        String[] labels = new String[SNZ_MIN.length];
+        for (int i = 0; i < SNZ_MIN.length; i++) labels[i] = snzLabel(SNZ_MIN[i]);
+        for (int k = 1; k <= 4; k++) {
+            final int slot = k;
+            int at = 0;
+            for (int i = 0; i < SNZ_MIN.length; i++) if (SNZ_MIN[i] == r[slot]) at = i;
+            divider();
+            choiceRow("Choice " + k, labels, at, i -> {
+                boolean wasDef = r[0] == r[slot];
+                r[slot] = SNZ_MIN[i];
+                if (wasDef) r[0] = r[slot];   // the default follows its choice
+                snzWrite(r);
+            });
+        }
+        divider();
+        String[] four = new String[4];
+        int di = 0;
+        for (int i = 0; i < 4; i++) { four[i] = snzLabel(r[i + 1]).replace(" hours", "h").replace(" hour", "h"); if (r[i + 1] == r[0]) di = i; }
+        segmentedBlock("Default", four, di, i -> { r[0] = r[i + 1]; snzWrite(r); });
+        endGroup("The bell at the bottom right of an opened notification shows your default time, like 24h. "
+                + "Snoozing is one step (straight away for the default time) or the list of these 4 times, with the default ticked, on the other press. "
+                + "Needs Samsung's snooze button on (Settings, Notifications, Advanced settings, Show snooze button). "
+                + "Times apply to notifications opened after the change.");
     }
 
     /** Smart suggestions card (System tab): the master switch for everything the mod notices by itself. */

@@ -63,6 +63,13 @@ final class SysNotifs {
         }, f, Context.RECEIVER_EXPORTED);
     }
 
+    /** Snoozes one notification (SystemUI's own listener may do this for any app). */
+    static boolean snooze(String key, long ms) {
+        NotificationListenerService l = listener.get();
+        if (l == null || key == null || ms <= 0) return false;
+        try { l.snoozeNotification(key, ms); return true; } catch (Throwable t) { Log.w("sys notifs snooze: " + t); return false; }
+    }
+
     private static void dismiss(String[] keys) {
         NotificationListenerService l = listener.get();
         if (l == null || keys == null) return;
