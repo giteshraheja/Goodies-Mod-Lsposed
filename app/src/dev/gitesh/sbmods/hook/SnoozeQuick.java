@@ -161,7 +161,7 @@ final class SnoozeQuick {
             tp.setColor(0xFFFFFFFF);
             tp.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
             tp.setTextAlign(Paint.Align.CENTER);
-            tp.setTextSize((text.length() > 3 ? 5.5f : 6.5f) * dp);
+            tp.setTextSize((text.length() >= 3 ? 6.5f : 8.5f) * dp);   // "24" fills the circle; "30m" needs smaller digits
         }
 
         @Override public int getIntrinsicWidth() { return icon.getIntrinsicWidth(); }
@@ -186,7 +186,7 @@ final class SnoozeQuick {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    private static String label(int m) { return m < 60 ? m + "m" : (m / 60) + "h"; }
+    private static String label(int m) { return m < 60 ? m + "m" : String.valueOf(m / 60); }   // hours: just the number
     private static String longLabel(int m) { return m < 60 ? m + " minutes" : (m / 60) + (m >= 120 ? " hours" : " hour"); }
 
     private static Object sbnOf(Object ea) throws Exception {
