@@ -10,8 +10,6 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -32,7 +30,7 @@ final class SnoozeQuick {
     private SnoozeQuick() {}
 
     static final String KEY = "sbmods_snooze1";
-    private static final int TAG_W = 0x7f5e0001, TAG_BG = 0x7f5e0002;   // the bell's own width / background, to put back
+    private static final int TAG_W = 0x7f5e0001, TAG_BG = 0x7f5e0002, TAG_PAD = 0x7f5e0003, TAG_SCALE = 0x7f5e0004, TAG_CROP = 0x7f5e0005;   // the bell's own width / background, to put back
 
     static void install(ClassLoader cl) {
         try {
@@ -54,7 +52,7 @@ final class SnoozeQuick {
         if (!(v instanceof ImageView) || v.getVisibility() != View.VISIBLE) return;
         ImageView bell = (ImageView) v;
         int mode = Settings.Global.getInt(c.getContentResolver(), KEY, 1);
-        if (mode != 1 && mode != 2) { restore(bell); return; }
+        if (mode != 1 && mode != 2) { off(bell); return; }
 
         // Samsung sets drawable + listener on every apply; ours replace them, the original click opens Samsung's list
         Object li = XposedHelpers.getObjectField(bell, "mListenerInfo");
@@ -69,17 +67,13 @@ final class SnoozeQuick {
         ColorStateList tint = bell.getImageTintList();
         int col = tint != null ? tint.getDefaultColor() : 0xFF8A8A8A;
         float dp = c.getResources().getDisplayMetrics().density;
-        bell.setImageDrawable(new BellText(icon, label(mins), col, dp));
-
-        ViewGroup.LayoutParams lp = bell.getLayoutParams();
-        if (bell.getTag(TAG_W) == null) { bell.setTag(TAG_W, lp.width); bell.setTag(TAG_BG, bell.getBackground() == null ? "" : bell.getBackground()); }
-        if (lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) { lp.width = ViewGroup.LayoutParams.WRAP_CONTENT; bell.setLayoutParams(lp); }
-        int pad = Math.round(10 * dp);
-        bell.setPadding(pad, bell.getPaddingTop(), pad, bell.getPaddingBottom());
-        GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(9999f);   // pill, not a stretched circle
-        mask.setColor(0xFFFFFFFF);
-        bell.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), null, mask));
+        restore(bell);   // older builds widened the bell: give back Samsung's own size first
+        int badge;
+        try { badge = c.getColor(android.R.color.system_accent1_600); } catch (Throwable t) { badge = 0xFF3E91FF; }
+        int ring = 0;   // no gap ring: the notification background colour is not reachable here
+        if (bell.getTag(TAG_CROP) == null) bell.setTag(TAG_CROP, bell.getCropToPadding());
+        bell.setCropToPadding(false);   // Samsung crops the icon at the padding: the badge needs that edge
+        bell.setImageDrawable(new BellText(icon, label(mins), col, badge, ring, dp, bell.getPaddingRight(), bell.getPaddingTop()));
 
         Quick q = new Quick(row, orig);
         bell.setOnClickListener(q);
@@ -89,6 +83,10 @@ final class SnoozeQuick {
 
     /** Mode switched off: give the bell back its own size, background and Samsung's listener. */
     private static void restore(ImageView bell) {
+        Drawable d0 = bell.getDrawable();
+        if (d0 instanceof BellText) bell.setImageDrawable(((BellText) d0).icon);
+        Object cr = bell.getTag(TAG_CROP);
+        if (cr instanceof Boolean) { bell.setCropToPadding((Boolean) cr); bell.setTag(TAG_CROP, null); }
         Object w = bell.getTag(TAG_W);
         if (w == null) return;
         ViewGroup.LayoutParams lp = bell.getLayoutParams();
@@ -97,10 +95,18 @@ final class SnoozeQuick {
         Object bg = bell.getTag(TAG_BG);
         bell.setBackground(bg instanceof Drawable ? (Drawable) bg : null);
         bell.setTag(TAG_W, null);
+        Object pd = bell.getTag(TAG_PAD);
+        if (pd instanceof int[]) { int[] q = (int[]) pd; bell.setPadding(q[0], q[1], q[2], q[3]); }
+        Object sc = bell.getTag(TAG_SCALE);
+        if (sc instanceof ImageView.ScaleType) bell.setScaleType((ImageView.ScaleType) sc);
+        bell.setTag(TAG_PAD, null);
+    }
+
+    /** Mode "Samsung's": no long press of ours. */
+    private static void off(ImageView bell) {
+        restore(bell);
         bell.setOnLongClickListener(null);
         bell.setLongClickable(false);
-        Drawable d = bell.getDrawable();
-        if (d instanceof BellText) bell.setImageDrawable(((BellText) d).icon);
     }
 
     private static final class Quick implements View.OnClickListener, View.OnLongClickListener {
@@ -134,44 +140,49 @@ final class SnoozeQuick {
         }
     }
 
-    /** The bell icon with the default time written after it, sized to fit both. */
+    /** Samsung's bell untouched, with the default time in a round badge on its top-right corner (like an app icon's dot). */
     private static final class BellText extends Drawable {
-        final Drawable icon; final String text; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final int size, gap;
+        final Drawable icon, drawn; final String text;
+        final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG), bp = new Paint(Paint.ANTI_ALIAS_FLAG), rp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final float dp;
 
-        BellText(Drawable src, String text, int color, float dp) {
+        int roomR, roomT;   // the button's padding beyond the icon: space the badge may use
+
+        BellText(Drawable src, String text, int color, int badge, int ring, float dp, int roomR, int roomT) {
+            this.roomR = roomR;
+            this.roomT = roomT;
             icon = src;
             this.text = text;
-            Drawable d = src.getConstantState() != null ? src.getConstantState().newDrawable().mutate() : src;
-            d.setTint(color);
-            drawn = d;
-            size = Math.round(20 * dp);
-            gap = Math.round(4 * dp);
-            p.setColor(color);
-            p.setTextSize(13 * dp);
-            p.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
+            this.dp = dp;
+            drawn = src.getConstantState() != null ? src.getConstantState().newDrawable().mutate() : src;
+            drawn.setTint(color);
+            bp.setColor(badge);
+            rp.setColor(ring);   // the notification's background: a thin gap between bell and badge
+            tp.setColor(0xFFFFFFFF);
+            tp.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setTextSize((text.length() > 3 ? 5.5f : 6.5f) * dp);
         }
 
-        private final Drawable drawn;
-
-        @Override public int getIntrinsicWidth() { return size + gap + (int) Math.ceil(p.measureText(text)); }
-        @Override public int getIntrinsicHeight() { return size; }
+        @Override public int getIntrinsicWidth() { return icon.getIntrinsicWidth(); }
+        @Override public int getIntrinsicHeight() { return icon.getIntrinsicHeight(); }
 
         @Override public void draw(Canvas c) {
             android.graphics.Rect b = getBounds();
-            float sx = b.width() / (float) getIntrinsicWidth(), sy = b.height() / (float) size, s = Math.min(sx, sy);
-            c.save();
-            c.translate(b.left + (b.width() - getIntrinsicWidth() * s) / 2f, b.top + (b.height() - size * s) / 2f);
-            c.scale(s, s);
-            drawn.setBounds(0, 0, size, size);
+            drawn.setBounds(b);
             drawn.draw(c);
-            Paint.FontMetrics fm = p.getFontMetrics();
-            c.drawText(text, size + gap, size / 2f - (fm.ascent + fm.descent) / 2f, p);
-            c.restore();
+            float r = 7 * dp, ring = rp.getColor() != 0 ? 1.2f * dp : 0;
+            float cx = b.right - r * 0.55f, cy = b.top + r * 0.55f;
+            cx = Math.min(cx, b.right + roomR - r - ring);   // stay inside the button, or the view crops it
+            cy = Math.max(cy, b.top - roomT + r + ring);
+            if (rp.getColor() != 0) c.drawCircle(cx, cy, r + 1.2f * dp, rp);
+            c.drawCircle(cx, cy, r, bp);
+            Paint.FontMetrics fm = tp.getFontMetrics();
+            c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, tp);
         }
 
-        @Override public void setAlpha(int a) { p.setAlpha(a); drawn.setAlpha(a); }
-        @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); drawn.setColorFilter(cf); }
+        @Override public void setAlpha(int a) { tp.setAlpha(a); bp.setAlpha(a); rp.setAlpha(a); drawn.setAlpha(a); }
+        @Override public void setColorFilter(ColorFilter cf) { drawn.setColorFilter(cf); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
