@@ -669,7 +669,12 @@ public final class Controller {
         if (wxView != null) wxTaps.bind(wxView, cfg);
         bindNet(clock.getRootView());
         View bat = batteryTaps.view();
-        if (force || bat == null || !bat.isShown()) bat = findBattery(clock.getRootView());
+        if (force || bat == null || !bat.isShown()) {
+            View found = findBattery(clock.getRootView());
+            // keep the old one while the status bar is hidden (shade open): dropping it to null made the Mover put the battery
+            // back in Samsung's place for up to 2 s after the shade closed
+            if (found != null || bat == null || !bat.isAttachedToWindow()) bat = found;
+        }
         batteryTaps.bind(bat, cfg);
     }
 
