@@ -692,7 +692,7 @@ public final class SettingsActivity extends Activity {
                 sectionChips(new String[]{"Clock", "Temperature", "Weather", "Wallpaper"}, new int[]{a0, a1, a2, a3});
                 break;
             }
-            case T_GESTURES: buildGestures(); buildNotifs(); buildSnooze(); buildCheatSheet(); break;
+            case T_GESTURES: buildGestures(); buildNotifs(); buildSnooze(); buildLockPin(); buildCheatSheet(); break;
             case T_BATTERY: buildScreenSpeed(); buildSleep(); buildWifiAir(); buildLimits(); break;
             case T_APPS: buildSmart(); buildGames(); buildGraphics(); buildRules(); buildSpared(); buildPanel(); buildOverviewChips(); buildKeptApps(); break;
             case T_HELP: buildRightNow(); buildSelfCheck(); buildHelper(); buildFixes(); buildBackup(); buildStartOver(); break;
@@ -832,6 +832,20 @@ public final class SettingsActivity extends Activity {
                 + "Snoozing is one step (straight away for the default time) or the list of these 4 times, with the default ticked, on the other press. "
                 + "Needs Samsung's snooze button on (Settings, Notifications, Advanced settings, Show snooze button). "
                 + "Times apply to notifications opened after the change.");
+    }
+
+    private static final String[] PIN_LABELS = {"Off", "4", "5", "6", "7", "8"};
+
+    /** Lock screen PIN confirmed without OK for short PINs (hook: PinAuto). Only the length is stored, never the PIN. */
+    private void buildLockPin() {
+        group("lockpin", "Lock screen PIN", null, true);
+        cardResetAction(() -> putGl("sbmods_pin_digits", "0"));
+        int n = gl("sbmods_pin_digits", 0);
+        segmentedBlock("Confirm PIN without tapping OK (digits)", PIN_LABELS, n >= 4 && n <= 8 ? n - 3 : 0,
+                i -> putGl("sbmods_pin_digits", i == 0 ? "0" : String.valueOf(i + 3)));
+        endGroup("Pick how many digits your PIN has: the phone unlocks as soon as that many are typed, like Samsung does for 6+ digit PINs. "
+                + "If a check fails (for example the number doesn't match your PIN), the OK button comes back until the next unlock. "
+                + "Your PIN is never read or saved here. Skipping OK makes guessing a little quicker; the normal wrong-PIN lockout still applies.");
     }
 
     /** Smart suggestions card (System tab): the master switch for everything the mod notices by itself. */

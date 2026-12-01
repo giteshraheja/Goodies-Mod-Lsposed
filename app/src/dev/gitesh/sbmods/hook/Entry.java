@@ -25,6 +25,7 @@ public final class Entry implements IXposedHookLoadPackage {
             if (attachHook != null) return;
             SysNotifs.install(lp.classLoader);
             SnoozeQuick.install(lp.classLoader);
+            PinAuto.install(lp.classLoader);
             SmartIcons.install(lp.classLoader);
             DcTileSync.install(lp.classLoader);
 
