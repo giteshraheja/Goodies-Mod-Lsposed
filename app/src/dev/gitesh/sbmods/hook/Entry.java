@@ -26,6 +26,7 @@ public final class Entry implements IXposedHookLoadPackage {
             SysNotifs.install(lp.classLoader);
             SnoozeQuick.install(lp.classLoader);
             SmartIcons.install(lp.classLoader);
+            DcTileSync.install(lp.classLoader);
 
             // One framework-level hook: every TextView attach. The callback filters down to the
             // status bar clock in a few cheap checks, so it never depends on Samsung class internals.
