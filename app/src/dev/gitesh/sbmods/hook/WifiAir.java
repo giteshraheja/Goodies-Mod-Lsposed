@@ -41,6 +41,8 @@ final class WifiAir {
     private static final long REREG_MS = 60_000L;       // airplane on but calls not back on Wi-Fi by then: airplane off
     private static final long APM_GRACE_MS = 30_000L;   // Wi-Fi reconnecting right after airplane mode went on
     private static final long BUSY_RETRY_MS = 60_000L;  // in a call / hotspot on: look again
+    private static final long WFC_FAIL_MS = 180_000L;   // wait over but calls still not on Wi-Fi by then: tell the owner (once per connection)
+    private static final long ALERT_GAP_MS = 30 * 60_000L;  // the same warning at most every 30 min
 
     private static Context ctx;
     private static Handler h;
@@ -48,6 +50,11 @@ final class WifiAir {
     private static Network wifi;
     private static String ssid;
     private static long settleAt, apmAt;
+    private static boolean wifiOk = true;    // Wi-Fi passed Android's internet/DNS check (NET_CAPABILITY_VALIDATED)
+    private static boolean warned;           // the "Wi-Fi calling didn't connect" toast was shown for this connection
+    private static String pendingAlert, lastAlert;
+    private static long lastAlertAt;
+    private static android.content.BroadcastReceiver screenRx;
     private static boolean paused;           // the owner turned airplane mode off on this Wi-Fi: wait for the next connection
     private static int expectApm = -1;       // our own airplane change, so the observer does not read it as the owner's
     private static final Map<Integer, Integer> reg = new HashMap<>();   // subId -> transport (-1 = not registered)
@@ -107,6 +114,7 @@ final class WifiAir {
             cm.registerNetworkCallback(rq, new ConnectivityManager.NetworkCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) {
                 // (runs on h; signal-strength changes also land here: only a new network or name does anything)
                 @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities nc) {
+                    wifiOk = nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
                     String s = null;
                     if (nc.getTransportInfo() instanceof WifiInfo) s = clean(((WifiInfo) nc.getTransportInfo()).getSSID());
                     if (n.equals(wifi) && (s == null || s.equals(ssid)) && !tLost.set) return;
@@ -180,6 +188,7 @@ final class WifiAir {
         if (fresh) {
             settleAt = System.currentTimeMillis() + Math.max(0, Global.gint(ctx, WAIT, 120)) * 1000L;
             paused = false;
+            warned = false;
             Log.i("wifi-air: Wi-Fi " + ssid + (allowed() ? " (chosen)" : " (not chosen)"));
             ensureWfc();
         }
@@ -243,7 +252,7 @@ final class WifiAir {
     }
 
     private static void eval() {
-        try { evalInner(); } catch (Throwable t) { Log.w("wifi-air: " + t); }
+        try { evalInner(); } catch (Throwable t) { Log.w("wifi-air: " + t); alert("Something went wrong (" + t.getClass().getSimpleName() + "). See the mod log."); }
     }
 
     private static void evalInner() {
@@ -251,13 +260,14 @@ final class WifiAir {
         boolean ours = Global.gint(ctx, SET, 0) == 1;
         boolean apm = Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1;
         if (!on() || wifi == null || !allowed()) {
-            cancel(tWait); cancel(tGo); cancel(tRereg);
+            cancel(tWait); cancel(tGo); cancel(tRereg); cancel(tWfcFail);
             if (ours) { Global.gput(ctx, SET, "0"); if (apm) { setApm(ctx, false); Log.i("wifi-air: airplane mode off (" + (!on() ? "switched off" : wifi == null ? "Wi-Fi gone" : "not a chosen Wi-Fi") + ")"); } }
             status(!on() ? "Off" : wifi == null ? "Waiting for a chosen Wi-Fi" : "Connected to " + ssid + ", which is not chosen");
             return;
         }
         if (ours) {
             if (!apm) { Global.gput(ctx, SET, "0"); return; }   // (the observer handles a change by hand)
+            cancel(tWfcFail);
             if (callsOnWifi()) { cancel(tRereg); status("Airplane mode on, calls and SMS over Wi-Fi (" + ssid + ")"); }
             else { status("Airplane mode on, Wi-Fi calling reconnecting"); if (!tRereg.set) arm(tRereg, REREG_MS); }
             return;
@@ -267,7 +277,13 @@ final class WifiAir {
         if (busy()) { status("Waiting: a call or the hotspot is on"); h.postDelayed(EVAL, BUSY_RETRY_MS); return; }
         long left = settleAt - System.currentTimeMillis();
         if (left > 0) { cancel(tGo); status("On " + ssid + ": airplane mode in " + ((left + 59_999) / 60_000) + " min"); arm(tWait, left); return; }
-        if (!callsOnWifi()) { cancel(tGo); status("On " + ssid + ": waiting for Wi-Fi calling to register"); return; }   // the IMS callback calls eval()
+        if (!callsOnWifi()) {   // the IMS callback calls eval()
+            cancel(tGo);
+            status("On " + ssid + ": waiting for Wi-Fi calling to register" + (wifiOk ? "" : " (this Wi-Fi has no working internet/DNS)"));
+            if (!warned && !tWfcFail.set) arm(tWfcFail, WFC_FAIL_MS);
+            return;
+        }
+        cancel(tWfcFail);
         status("Wi-Fi calling ready: airplane mode in a few seconds");
         if (!tGo.set) arm(tGo, SETTLE_MS);
     }
@@ -294,8 +310,44 @@ final class WifiAir {
         paused = true;
         setApm(ctx, false);
         Log.w("wifi-air: calls did not register over Wi-Fi in airplane mode - airplane off, paused until the next Wi-Fi connection");
+        alert("Wi-Fi calling dropped on " + ssid + (wifiOk ? "" : " (Wi-Fi internet/DNS not working)") + ". Airplane mode is off again so you don't miss calls.");
         status("Stopped: Wi-Fi calling did not work in airplane mode");
     });
+
+    /** Wait is over on a chosen Wi-Fi but calls never moved to Wi-Fi: airplane mode would cut calls, so it stays off; say why. */
+    private static final T tWfcFail = new T(() -> {
+        if (warned || !on() || wifi == null || !allowed() || paused || Global.gint(ctx, SET, 0) == 1 || callsOnWifi()) return;
+        warned = true;
+        Log.w("wifi-air: Wi-Fi calling did not register on " + ssid + (wifiOk ? "" : " (Wi-Fi not validated)"));
+        alert(wifiOk ? "Wi-Fi calling didn't connect on " + ssid + ". Airplane mode stays off. Check Wi-Fi calling, or the router may block it."
+                     : "Wi-Fi " + ssid + " has no working internet/DNS, so Wi-Fi calling can't connect. Airplane mode stays off.");
+    });
+
+    /** A warning toast from the status bar. Screen off: kept and shown at the next screen on (one receiver, only while a warning waits). */
+    private static void alert(String m) {
+        long now = System.currentTimeMillis();
+        if (m.equals(lastAlert) && now - lastAlertAt < ALERT_GAP_MS) return;
+        lastAlert = m; lastAlertAt = now;
+        status(m);
+        try {
+            if (ctx.getSystemService(android.os.PowerManager.class).isInteractive()) { show(m); return; }
+            pendingAlert = m;
+            if (screenRx != null) return;
+            screenRx = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, android.content.Intent i) {
+                    try { ctx.unregisterReceiver(this); } catch (Throwable ignored) {}
+                    screenRx = null;
+                    String p = pendingAlert; pendingAlert = null;
+                    if (p != null) show(p);
+                }
+            };
+            ctx.registerReceiver(screenRx, new android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT), null, h, Context.RECEIVER_EXPORTED);
+        } catch (Throwable t) { Log.w("wifi-air alert: " + t); }
+    }
+
+    private static void show(String m) {
+        h.post(() -> { try { android.widget.Toast.makeText(ctx, "Airplane on Wi-Fi: " + m, android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable t) { Log.w("wifi-air toast: " + t); } });
+    }
 
     private static void ensureWfc() {
         if (!on() || wifi == null || !allowed()) return;
@@ -307,7 +359,7 @@ final class WifiAir {
                 if (m.isVoWiFiSettingEnabled()) continue;
                 ImsMmTelManager.class.getMethod("setVoWiFiSettingEnabled", boolean.class).invoke(m, true);
                 Log.i("wifi-air: Wi-Fi calling switched on for SIM " + (si.getSimSlotIndex() + 1));
-            } catch (Throwable t) { Log.w("wifi-air wfc " + si.getSubscriptionId() + ": " + t); }
+            } catch (Throwable t) { Log.w("wifi-air wfc " + si.getSubscriptionId() + ": " + t); alert("Couldn't switch Wi-Fi calling on for SIM " + (si.getSimSlotIndex() + 1) + ". Turn it on in Settings."); }
         }
     }
 
@@ -349,6 +401,9 @@ final class WifiAir {
         expectApm = on ? 1 : 0;
         try {
             ConnectivityManager.class.getMethod("setAirplaneMode", boolean.class).invoke(c.getSystemService(ConnectivityManager.class), on);
-        } catch (Throwable t) { expectApm = -1; Log.w("wifi-air airplane " + on + ": " + t); }
+        } catch (Throwable t) {
+            expectApm = -1; Log.w("wifi-air airplane " + on + ": " + t);
+            if (c == ctx) alert("Couldn't switch airplane mode " + (on ? "on" : "off") + " (" + t.getClass().getSimpleName() + ").");
+        }
     }
 }
