@@ -2253,7 +2253,10 @@ public final class SettingsActivity extends Activity {
         endGroup("On a chosen Wi-Fi, Wi-Fi calling is switched on, then after the wait (so a short visit doesn't count) and once your calls "
                 + "are registered over Wi-Fi, airplane mode goes on. Wi-Fi stays on, so calls, SMS and the internet keep working; the mobile radio, "
                 + "which uses the most power when the signal is weak, rests. When the Wi-Fi goes away, airplane mode goes off at once. "
-                + "If calls don't come back over Wi-Fi within a minute, airplane mode goes off and it waits for the next connection. "
+                + "If calls don't come back over Wi-Fi within a minute, airplane mode goes off again. When Wi-Fi calling fails (or never "
+                + "registers after the wait), it tries again about 30 minutes later, up to 3 times per connection: it switches Wi-Fi calling "
+                + "back on (Samsung turns it off after repeated failures), or tries airplane mode if that was on already. That timer never "
+                + "wakes the phone by itself. "
                 + "Turning airplane mode off yourself stops it until you reconnect. When the phone restarts it switches airplane mode off first "
                 + "and starts again. Nothing happens during a call or while the hotspot is on. Emergency calls still work. "
                 + "Needs a SIM with Wi-Fi calling (VoWiFi) from your carrier. No polling: it only reacts to Wi-Fi and Wi-Fi calling changes.");
