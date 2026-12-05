@@ -45,6 +45,8 @@ final class TipTicker {
             "change the top screen speed (120, 96, 60)", "remove the screen speed cap", "switch maximum saving on until the screen comes on",
             "open Samsung Weather"};
     private String lastTip;
+    private View hostView;                          // bar the tip sits in, watched for size changes
+    private View.OnLayoutChangeListener resizeL;
     private SharedPreferences prefs;   // where the tips already shown in this round are kept (survives status bar restarts)
 
     /** Tips that are always true, whatever the settings. Keep each one short: it scrolls at reading speed. */
@@ -160,6 +162,7 @@ final class TipTicker {
         TextView t = new TextView(ctx);
         t.setTag("sbmods-tip");
         t.setSingleLine(true);
+        t.setIncludeFontPadding(false);
         t.setGravity(Gravity.CENTER_VERTICAL);
         t.setText(tip);
         t.setTextColor(0xFFFFFFFF);
@@ -174,8 +177,15 @@ final class TipTicker {
         window.setTranslationZ(100 * d);   // above everything else in the bar
         window.setClickable(true);         // taps on the strip don't reach the icons under it
         int fullW = (int) Math.ceil(t.getPaint().measureText(tip)) + 4;
-        window.addView(t, new FrameLayout.LayoutParams(fullW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START | Gravity.CENTER_VERTICAL));
-        host.addView(window, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Fixed height = the bar's own height: MATCH_PARENT in a wrap-content bar (landscape) made the bar grow.
+        int barH = host.getHeight();
+        window.addView(t, new FrameLayout.LayoutParams(fullW, barH, Gravity.START | Gravity.CENTER_VERTICAL));
+        host.addView(window, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barH, Gravity.TOP));
+        // Bar resized (rotation): end the tip rather than keep the old height.
+        View.OnLayoutChangeListener resize = (v, l, tp, r, b, ol, ot, or, ob) -> { if (b - tp != barH && windowView == window) stop(); };
+        host.addOnLayoutChangeListener(resize);
+        hostView = host;
+        resizeL = resize;
         view = t;
         windowView = window;
         window.setAlpha(0f);
@@ -209,6 +219,9 @@ final class TipTicker {
     }
 
     private void cleanup() {
+        if (hostView != null && resizeL != null) hostView.removeOnLayoutChangeListener(resizeL);
+        hostView = null;
+        resizeL = null;
         anim = null;
         view = null;
         View w = windowView;
