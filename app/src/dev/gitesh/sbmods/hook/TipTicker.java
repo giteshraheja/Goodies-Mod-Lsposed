@@ -179,8 +179,9 @@ final class TipTicker {
         int fullW = (int) Math.ceil(t.getPaint().measureText(tip)) + 4;
         // Fixed height = the bar's own height: MATCH_PARENT in a wrap-content bar (landscape) made the bar grow.
         int barH = host.getHeight();
-        window.addView(t, new FrameLayout.LayoutParams(fullW, barH, Gravity.START | Gravity.CENTER_VERTICAL));
-        host.addView(window, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barH, Gravity.TOP));
+        int stripH = Math.round(barH * 0.8f);   // a bit shorter than the bar, from the top edge (no app colour above it)
+        window.addView(t, new FrameLayout.LayoutParams(fullW, stripH, Gravity.START | Gravity.CENTER_VERTICAL));
+        host.addView(window, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stripH, Gravity.TOP));
         // Bar resized (rotation): end the tip rather than keep the old height.
         View.OnLayoutChangeListener resize = (v, l, tp, r, b, ol, ot, or, ob) -> { if (b - tp != barH && windowView == window) stop(); };
         host.addOnLayoutChangeListener(resize);
