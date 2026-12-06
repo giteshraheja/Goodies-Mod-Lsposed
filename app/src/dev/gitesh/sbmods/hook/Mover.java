@@ -28,6 +28,7 @@ import dev.gitesh.sbmods.ZoneLayout;
 final class Mover {
     private final WeakHashMap<View, Boolean> applied = new WeakHashMap<>();
     private final WeakHashMap<ViewGroup, Boolean> clipOrig = new WeakHashMap<>();
+    private final WeakHashMap<ViewGroup, Boolean> padClipOrig = new WeakHashMap<>();
     private final int[] loc = new int[2], rloc = new int[2];
     private int endId = -1, startId = -1;
     private boolean zonesDirty;   // we collapsed items / clipped icons and have not released yet (origMargins is shared with the net merge, so not usable here)
@@ -589,6 +590,9 @@ final class Mover {
         for (Map.Entry<ViewGroup, Boolean> e : new java.util.ArrayList<>(clipOrig.entrySet()))
             if (e.getKey() != null) e.getKey().setClipChildren(e.getValue());
         clipOrig.clear();
+        for (Map.Entry<ViewGroup, Boolean> e : new java.util.ArrayList<>(padClipOrig.entrySet()))
+            if (e.getKey() != null) e.getKey().setClipToPadding(e.getValue());
+        padClipOrig.clear();
     }
 
     /** A moved view must not be cut off by the container it started in. */
@@ -598,6 +602,9 @@ final class Mover {
             ViewGroup g = (ViewGroup) p;
             if (!clipOrig.containsKey(g)) clipOrig.put(g, g.getClipChildren());
             g.setClipChildren(false);
+            // clipToPadding clips even with clipChildren off: the back pill's row padding hid moved items
+            if (!padClipOrig.containsKey(g)) padClipOrig.put(g, g.getClipToPadding());
+            g.setClipToPadding(false);
             if (g == root) break;
             p = g.getParent();
         }
