@@ -921,9 +921,14 @@ public final class SettingsActivity extends Activity {
     private void pinnedStrip() {
         List<String> p = pins();
         if (p.isEmpty()) {
-            TextView hint = Ui.text(this, "Tip: long-press any tile to pin it here", Ui.T_CAPTION, cText, 600);   // cSub was too faint on the light wallpaper wave
-            hint.setPadding(dp(Ui.S1), dp(Ui.S1), 0, dp(Ui.S3));
-            page.addView(hint);
+            // on its own glass pill: bare text over the wallpaper was unreadable on light or dark spots
+            TextView hint = Ui.text(this, "Tip: long-press any tile to pin it here", Ui.T_CAPTION, cText, 600);
+            hint.setGravity(Gravity.CENTER_VERTICAL);
+            hint.setPadding(dp(Ui.S3), 0, dp(Ui.S3), 0);
+            hint.setBackground(Ui.liquid(hint, pal, dp(Ui.R_CHIP)));
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-2, dp(32));
+            hp.bottomMargin = dp(Ui.S2);
+            page.addView(hint, hp);
             return;
         }
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -3515,7 +3520,13 @@ public final class SettingsActivity extends Activity {
             subSlot.setText(end > 0 ? help.substring(0, end + 1) : help);
             subSlot.setTag(CAPTION_TAG);   // a tile with nothing set shows this line
             subSlot.setVisibility(View.VISIBLE);
-            subSlot.setOnClickListener(v -> showInfo(title, text));
+            final TextView sub = subSlot;
+            final String first = end > 0 ? help.substring(0, end + 1) : help;
+            sub.setOnClickListener(v -> {   // tap: the whole explanation in place (no popup); tap again: back to one line
+                boolean full = sub.getMaxLines() != 2;
+                sub.setMaxLines(full ? 2 : Integer.MAX_VALUE);
+                sub.setText(full ? first : text);
+            });
         }
         groupOpen = true;
     }
@@ -3646,15 +3657,32 @@ public final class SettingsActivity extends Activity {
             LinearLayout r = rowShell(null);
             TextView t = Ui.text(this, title, Ui.T_BODY, cText, 400);
             t.setPadding(0, dp(Ui.S3), 0, dp(Ui.S3));
+            t.setTag(SUMMARY_TAG);   // a reading ("7 items moved: ...") says more on the tile than "Tap to open"
             r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             return;
         }
-        LinearLayout r = rowShell(v -> showInfo(title, text));
+        // opens in place (the sheet has room): no second popup on top of the sheet
+        final String key = (cardTitle == null ? "" : cardTitle) + "|" + title;
+        final TextView body = Ui.text(this, text, Ui.T_VALUE, cText, 400);
+        body.setLineSpacing(0, 1.15f);
+        body.setPadding(dp(Ui.S1), 0, dp(Ui.S1), dp(Ui.S3));
+        final View i = Ui.icon(this, "chev", cSub, 20);
+        boolean open = infoOpen.contains(key);
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+        i.setRotation(open ? 90 : 0);
+        LinearLayout r = rowShell(v -> {
+            boolean now = body.getVisibility() != View.VISIBLE;
+            if (now) infoOpen.add(key); else infoOpen.remove(key);
+            body.setVisibility(now ? View.VISIBLE : View.GONE);
+            i.animate().rotation(now ? 90 : 0).setDuration(160).start();
+            v.setContentDescription(title + (now ? ", expanded" : ", collapsed"));
+        });
         r.addView(labelBlock(autoIcon(title), title, null, cText, 0), new LinearLayout.LayoutParams(0, -2, 1));
-        View i = Ui.icon(this, "chev", cSub, 20);
         r.addView(i, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        r.setContentDescription(title);
+        r.setContentDescription(title + (open ? ", expanded" : ", collapsed"));
+        cur.addView(body, new LinearLayout.LayoutParams(-1, -2));
     }
+    private final java.util.Set<String> infoOpen = new java.util.HashSet<>();   // explanation rows left open (kept across rebuilds)
 
     /** Live status text under a label, shown inline (it is a reading, not an explanation). */
     private void statusRow(String title, String text) {
