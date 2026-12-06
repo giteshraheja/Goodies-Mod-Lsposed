@@ -108,8 +108,9 @@ final class Mover {
         for (int i = 0; i < ZoneLayout.ELEMENTS; i++) {
             View atom = i < views.length ? views[i] : null;
             if (atom == null) continue;
-            if (!mv[i]) { uncollapse(atom); continue; }
+            if (!mv[i]) { uncollapse(atom); if (i == ZoneLayout.CLOCK) clockBoxGap(atom, root); continue; }
             collapse(atom);
+            if (i == ZoneLayout.CLOCK) clockBoxGap(atom, root);
             ViewGroup side = sideOf(atom, root);
             if (side == null) continue;
             if (side.getId() == endId) endBox = side; else startBox = side;
@@ -535,6 +536,37 @@ final class Mover {
         }
     }
 
+    private java.lang.ref.WeakReference<View> clockBox = new java.lang.ref.WeakReference<>(null);
+    private int clockBoxEnd0 = Integer.MIN_VALUE;
+
+    /** Samsung's left clock box keeps its end margin (15 px) after everything in it moved away: a gap before the
+     *  live activity / notification icons. Drop it while the box is empty, give it back when something stays. */
+    private void clockBoxGap(View clock, View root) {
+        ViewParent p = clock.getParent();
+        if (!(p instanceof ViewGroup) || ((View) p).getId() != id(root, "left_clock_container")) { restoreClockBox(); return; }
+        ViewGroup box = (ViewGroup) p;
+        if (box != clockBox.get()) { restoreClockBox(); clockBox = new java.lang.ref.WeakReference<>(box); }
+        boolean empty = true;
+        for (int k = 0; k < box.getChildCount() && empty; k++) {
+            View ch = box.getChildAt(k);
+            if (ch.getVisibility() != View.GONE && ch.getWidth() > 0 && !origMargins.containsKey(ch)) empty = false;
+        }
+        if (!empty) { restoreClockBox(); return; }
+        if (!(box.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) box.getLayoutParams();
+        if (clockBoxEnd0 == Integer.MIN_VALUE) clockBoxEnd0 = m.getMarginEnd();
+        if (m.getMarginEnd() != 0) { m.setMarginEnd(0); box.setLayoutParams(m); }
+    }
+
+    private void restoreClockBox() {
+        View b = clockBox.get();
+        if (b != null && clockBoxEnd0 != Integer.MIN_VALUE && b.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) b.getLayoutParams();
+            if (m.getMarginEnd() != clockBoxEnd0) { m.setMarginEnd(clockBoxEnd0); b.setLayoutParams(m); }
+        }
+        clockBoxEnd0 = Integer.MIN_VALUE;
+    }
+
     private void uncollapse(View v) {
         int[] o = origMargins.remove(v);
         ViewGroup.LayoutParams lp = v.getLayoutParams();
@@ -592,6 +624,7 @@ final class Mover {
             if (v != null && v.getTranslationX() != 0) v.setTranslationX(0);
         applied.clear();
         for (View v : new java.util.ArrayList<>(origMargins.keySet())) if (v != null) uncollapse(v);
+        restoreClockBox();
         for (Map.Entry<ViewGroup, Boolean> e : new java.util.ArrayList<>(clipOrig.entrySet()))
             if (e.getKey() != null) e.getKey().setClipChildren(e.getValue());
         clipOrig.clear();
