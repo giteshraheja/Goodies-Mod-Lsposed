@@ -523,6 +523,7 @@ public final class Ui {
 
         public void toggle() {
             checked = !checked;
+            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);   // a light tick, if the phone's touch feedback is on
             invalidate();
             if (listener != null) listener.onChanged(checked);
         }

@@ -356,6 +356,12 @@ public final class SettingsActivity extends Activity {
         try { unregisterReceiver(pong); } catch (Exception ignored) {}
     }
 
+    @Override
+    protected void onDestroy() {
+        if (sheetDlg != null) { sheetDlg.setOnDismissListener(null); sheetDlg.dismiss(); sheetDlg = null; }
+        super.onDestroy();
+    }
+
     // ================================================================ frame: header, preview, bottom bar
 
     private static final String[] TAB_TITLES = {"Status bar", "Clock & weather", "Taps", "Battery", "Apps & games", "Help"};
@@ -612,6 +618,21 @@ public final class SettingsActivity extends Activity {
     private void openHit(Hit h) {
         if (h.adv != null) prefs.edit().putBoolean("adv_" + h.adv, true).apply();
         if (tab != h.tab) switchTab(h.tab); else build();
+        View row0 = rowViews.get(h.key());
+        Section in = row0 == null ? null : sectionOf(row0);
+        if (in != null) {   // the row sits in a tile: open its sheet, then scroll there
+            openSheet(in.name);
+            sheetScroll.postDelayed(() -> {
+                if (!row0.isAttachedToWindow()) return;
+                android.graphics.Rect rc = new android.graphics.Rect();
+                row0.getDrawingRect(rc);
+                sheetBody.offsetDescendantRectToMyCoords(row0, rc);
+                sheetScroll.smoothScrollTo(0, Math.max(0, rc.top - dp(48)));
+                row0.setAlpha(0.25f);
+                row0.animate().alpha(1f).setStartDelay(250).setDuration(900).start();
+            }, 250);
+            return;
+        }
         scroll.postDelayed(() -> {
             View r = rowViews.get(h.key());
             if (r == null || !r.isAttachedToWindow()) return;
@@ -700,6 +721,270 @@ public final class SettingsActivity extends Activity {
         }
         fillChips();
         resetShown = new java.util.HashSet<>(resetNow);
+        if (posView != null) posView.setCompact(tab != T_LAYOUT);   // the full editor with its tray only where you place items
+        if (index == null) tileize();
+    }
+
+    // ================================================================ tiles: each tab fits one screen
+
+    /** One tile: a section's cards (built as usual, then lifted off the page) shown in a sheet when tapped. */
+    private static final class Section {
+        String name;
+        final List<View> views = new ArrayList<>();
+    }
+    private static final Object SUMMARY_TAG = new Object();
+    private static final int TILE_H = 76;
+    private final List<Section> sections = new ArrayList<>();
+    private android.app.Dialog sheetDlg;
+    private String sheetName;
+    private LinearLayout sheetBody;
+    private ScrollView sheetScroll;
+
+    /** After build(): the page's cards become a grid of tiles (one per section); the open sheet, if any, gets the new cards. */
+    private void tileize() {
+        sections.clear();
+        if (anchors.size() < 2) { refillSheet(); return; }   // a single card: nothing to choose between, show it as it is
+        List<View> kids = new ArrayList<>();
+        for (int i = 0; i < page.getChildCount(); i++) kids.add(page.getChildAt(i));
+        int[] at = new int[anchors.size()];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = kids.indexOf((View) anchors.get(i)[1]);
+            if (at[i] < 0 || (i > 0 && at[i] <= at[i - 1])) { refillSheet(); return; }   // not the usual card list: leave the page as it is
+        }
+        chipHost.setVisibility(View.GONE);
+        page.removeAllViews();
+        for (int i = 0; i < at[0]; i++) page.addView(kids.get(i));   // anything above the first card stays on top
+        for (int k = 0; k < at.length; k++) {
+            Section sec = new Section();
+            sec.name = (String) anchors.get(k)[0];
+            int end = k + 1 < at.length ? at[k + 1] : kids.size();
+            for (int i = at[k]; i < end; i++) sec.views.add(kids.get(i));
+            sections.add(sec);
+        }
+        if (tab == T_LAYOUT) pinnedStrip();
+        LinearLayout row = null;
+        for (int i = 0; i < sections.size(); i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+                rp.setMargins(0, 0, 0, dp(Ui.S3));
+                page.addView(row, rp);
+            }
+            Section sec = sections.get(i);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(TILE_H), 1);
+            if (i % 2 == 0) tp.setMarginEnd(dp(Ui.S3) / 2); else tp.setMarginStart(dp(Ui.S3) / 2);
+            row.addView(tile(tab, sec.name, summary(sec.views, sec.name)), tp);
+        }
+        if (sections.size() % 2 == 1) {
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, 1, 1);
+            fp.setMarginStart(dp(Ui.S3) / 2);
+            row.addView(new View(this), fp);
+        }
+        refillSheet();
+    }
+
+    private View tile(final int tabOf, final String name, String sum) {
+        final boolean pinned = pins().contains(tabOf + "\t" + name);
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(Ui.S4), dp(Ui.S3), dp(Ui.S3), dp(Ui.S3));
+        t.setBackground(Ui.ripple(pal, Ui.liquidCard(t, pal, dp(Ui.R_TILE)), null));
+        t.setClipToOutline(true);
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        View bar = new View(this);
+        bar.setBackground(round(pal.acc, dp(2), 0, 0));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(Ui.S1), dp(16));
+        bp.setMargins(0, 0, dp(Ui.S2), 0);
+        hdr.addView(bar, bp);
+        TextView title = Ui.text(this, name, Ui.T_LABEL, cText, 700);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        hdr.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (pinned) hdr.addView(Ui.text(this, "\u2605", Ui.T_CAPTION, pal.accInk, 600));   // pinned to the Bar tab
+        t.addView(hdr, new LinearLayout.LayoutParams(-1, -2));
+        TextView s = Ui.text(this, sum.isEmpty() ? "Tap to open" : sum, Ui.T_CAPTION, cSub, 500);
+        s.setMaxLines(2);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.topMargin = dp(Ui.S1);
+        t.addView(s, sp);
+        t.setContentDescription(name + (sum.isEmpty() ? "" : ", " + sum) + (pinned ? ", pinned" : ""));
+        t.setOnClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            if (tabOf != tab) { switchTab(tabOf); }
+            openSheet(name);
+        });
+        t.setOnLongClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            togglePin(tabOf, name);
+            return true;
+        });
+        return t;
+    }
+
+    /** What a section is set to, in a few words: chosen options, values and switches that are on (up to 3). */
+    private String summary(List<View> views, String name) {
+        List<String> out = new ArrayList<>();
+        out.add(name);   // placeholder: a part that only repeats the tile's own name says nothing
+        for (View v : views) collect(v, out);
+        out.remove(0);
+        return android.text.TextUtils.join(" \u00b7 ", out);
+    }
+
+    private void collect(View v, List<String> out) {
+        if (out.size() >= 4 || v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof Ui.Switch) {
+            CharSequence d = v.getContentDescription();
+            if (((Ui.Switch) v).isChecked() && d != null && d.length() > 0 && !out.contains(d.toString())) out.add(d.toString());
+            return;
+        }
+        if (v instanceof TextView && (v.isSelected() || v.getTag() == SUMMARY_TAG)) {
+            CharSequence tx = ((TextView) v).getText();
+            if (tx != null && tx.length() > 0 && !out.contains(tx.toString())) out.add(tx.toString());
+            return;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount() && out.size() < 4; i++) collect(g.getChildAt(i), out);
+        }
+    }
+
+    private Section sectionOf(View v) {
+        View top = v;
+        while (top.getParent() instanceof View) top = (View) top.getParent();
+        for (Section s : sections) if (s.views.contains(top)) return s;
+        return null;
+    }
+
+    private Section section(String name) {
+        for (Section s : sections) if (s.name.equals(name)) return s;
+        return null;
+    }
+
+    // pinned tiles ("tab<TAB>name" lines in prefs): a strip at the top of the Bar tab
+    private List<String> pins() {
+        List<String> out = new ArrayList<>();
+        for (String l : prefs.getString("pins", "").split("\n")) if (!l.isEmpty()) out.add(l);
+        return out;
+    }
+
+    private void togglePin(int tabOf, String name) {
+        List<String> p = pins();
+        String key = tabOf + "\t" + name;
+        boolean add = !p.remove(key);
+        if (add) p.add(key);
+        prefs.edit().putString("pins", android.text.TextUtils.join("\n", p)).apply();
+        android.widget.Toast.makeText(this, add ? "Pinned to the Bar tab" : "Unpinned", android.widget.Toast.LENGTH_SHORT).show();
+        refresh();
+    }
+
+    private void pinnedStrip() {
+        List<String> p = pins();
+        if (p.isEmpty()) {
+            TextView hint = Ui.text(this, "Tip: long-press any tile to pin it here", Ui.T_CAPTION, cText, 600);   // cSub was too faint on the light wallpaper wave
+            hint.setPadding(dp(Ui.S1), dp(Ui.S1), 0, dp(Ui.S3));
+            page.addView(hint);
+            return;
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout r = new LinearLayout(this);
+        hs.addView(r);
+        for (String k : p) {
+            int tb = k.indexOf('\t');
+            if (tb < 1) continue;
+            final int pt;
+            try { pt = Integer.parseInt(k.substring(0, tb)); } catch (NumberFormatException e) { continue; }
+            if (pt < 0 || pt >= TABS.length) continue;
+            final String nm = k.substring(tb + 1);
+            TextView c = Ui.text(this, "\u2605 " + nm, Ui.T_SECTION, cText, 600);
+            c.setSingleLine(true);
+            c.setGravity(Gravity.CENTER);
+            c.setPadding(dp(Ui.S4), 0, dp(Ui.S4), 0);
+            c.setBackground(Ui.ripple(pal, Ui.liquid(c, pal, dp(Ui.R_CHIP)), null));
+            c.setContentDescription(nm + ", pinned, on the " + TABS[pt] + " tab");
+            c.setOnClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                if (pt != tab) switchTab(pt);
+                openSheet(nm);
+            });
+            c.setOnLongClickListener(v -> { togglePin(pt, nm); return true; });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+            lp.setMarginEnd(dp(Ui.S2));
+            r.addView(c, lp);
+        }
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.bottomMargin = dp(Ui.S3);
+        page.addView(hs, hp);
+    }
+
+    /** The section's own cards in a bottom sheet (glass, like search); every switch in it works as on the old page. */
+    private void openSheet(String name) {
+        Section s = section(name);
+        if (s == null) return;
+        if (sheetDlg == null) {
+            final android.app.Dialog dl = new android.app.Dialog(this);
+            dl.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            LinearLayout sheet = new LinearLayout(this);
+            sheet.setOrientation(LinearLayout.VERTICAL);
+            sheet.setPadding(dp(Ui.S2), dp(Ui.S3), dp(Ui.S2), dp(Ui.S2));
+            sheet.setBackground(new Ui.Glass(pal.night ? 0xF01E242E : 0xF5FFFFFF, pal.glassBd, pal.glassHi, dp(36), Math.max(1, dp(1))));
+            View handle = new View(this);
+            handle.setBackground(round((pal.tx2 & 0x00FFFFFF) | 0x8C000000, dp(3), 0, 0));
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(40), dp(5));
+            hp.gravity = Gravity.CENTER_HORIZONTAL;
+            hp.bottomMargin = dp(Ui.S3);
+            sheet.addView(handle, hp);
+            sheetBody = new LinearLayout(this);
+            sheetBody.setOrientation(LinearLayout.VERTICAL);
+            int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.78f);
+            sheetScroll = new MaxHeightScroll(this, maxH, sheetBody);
+            sheet.addView(sheetScroll, new LinearLayout.LayoutParams(-1, -2));
+            FrameLayout wrap = new FrameLayout(this);
+            wrap.setPadding(dp(Ui.S2), 0, dp(Ui.S2), dp(Ui.S2));
+            wrap.addView(sheet);
+            dl.setContentView(wrap);
+            android.view.Window w = dl.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                w.setGravity(Gravity.BOTTOM);
+                w.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                w.setDimAmount(pal.night ? 0.55f : 0.42f);
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+            }
+            dl.setOnDismissListener(d -> {
+                sheetName = null; sheetDlg = null;
+                if (sheetBody != null) sheetBody.removeAllViews();
+                refresh();   // tiles show the new summaries
+            });
+            sheetDlg = dl;
+            sheetName = name;
+            fillSheet(s, false);
+            dl.show();
+        } else {
+            sheetName = name;
+            fillSheet(s, false);
+        }
+    }
+
+    private void fillSheet(Section s, boolean keepY) {
+        final int y = keepY ? sheetScroll.getScrollY() : 0;
+        sheetBody.removeAllViews();
+        for (View v : s.views) {
+            if (v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v);
+            sheetBody.addView(v);
+        }
+        sheetScroll.post(() -> sheetScroll.scrollTo(0, y));
+    }
+
+    /** A change rebuilt the page: hand the open sheet its section's new cards (same scroll spot). */
+    private void refillSheet() {
+        if (sheetDlg == null || sheetName == null) return;
+        Section s = section(sheetName);
+        if (s == null) { sheetDlg.dismiss(); return; }
+        fillSheet(s, true);
     }
 
     /** Replaces the per-card chips with one chip per section, each pointing at the first card the section built. */
@@ -3380,6 +3665,7 @@ public final class SettingsActivity extends Activity {
         reg(title, null, r, true);
         r.addView(labelBlock(autoIcon(title), title, null, cText, dp(130)), new LinearLayout.LayoutParams(0, -2, 1));
         TextView value = Ui.text(this, labels[sel], Ui.T_SECTION, pal.accInk, 600);
+        value.setTag(SUMMARY_TAG);   // a tile's one-line summary picks this up
         value.setGravity(Gravity.END);
         value.setMaxWidth(dp(150));
         r.addView(value);
@@ -3400,7 +3686,7 @@ public final class SettingsActivity extends Activity {
             b.setSingleLine(true);
             b.setEllipsize(android.text.TextUtils.TruncateAt.END);
             if (i == selected) b.setBackground(round(pal.night ? pal.card2 : pal.card, dp(20), pal.night ? 0 : 1, pal.line));
-            b.setOnClickListener(v -> { if (at != selected) { s.set(at); refresh(); } });
+            b.setOnClickListener(v -> { if (at != selected) { v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); s.set(at); refresh(); } });
             b.setSelected(i == selected);
             seg.addView(b, new LinearLayout.LayoutParams(0, dp(40), 1));
         }

@@ -94,11 +94,20 @@ final class PositionView extends View {
         invalidate();
     }
 
+    private boolean compact;   // bar only, no tray (tabs where the preview is just a look, not the editor)
+
+    public void setCompact(boolean on) {
+        if (on == compact) return;
+        compact = on;
+        requestLayout();
+        invalidate();
+    }
+
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
         scale = w / screenW;
-        setMeasuredDimension(w, Math.round(TOTAL_H * scale));
+        setMeasuredDimension(w, Math.round((compact ? BAR_Y + BAR_H + 8 : TOTAL_H) * scale));
     }
 
     // ------------------------------------------------------------ geometry
@@ -377,17 +386,19 @@ final class PositionView extends View {
             c.drawRect(snapGuide - 0.8f, BAR_Y + 3, snapGuide + 0.8f, BAR_Y + BAR_H - 3, p);
         }
 
-        // tray
-        r.set(0, TRAY_Y, screenW, TRAY_Y + TRAY_H);
-        p.setColor(overTray ? withAlpha(cAccent, 0x33) : withAlpha(cField, 0xFF));
-        c.drawRoundRect(r, 10, 10, p);
-        tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tp.setTextSize(10f);
-        tp.setColor(overTray ? cAccent : cSub);
-        String hint = dragging ? "Drop here to put it back in Samsung's place"
-                : "Drag an item and drop it at an edge, by the camera, or between items";
-        c.drawText(hint, screenW / 2, TRAY_Y + TRAY_H / 2 + 3.5f, tp);
+        // tray (not in the compact look)
+        if (!compact) {
+            r.set(0, TRAY_Y, screenW, TRAY_Y + TRAY_H);
+            p.setColor(overTray ? withAlpha(cAccent, 0x33) : withAlpha(cField, 0xFF));
+            c.drawRoundRect(r, 10, 10, p);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tp.setTextSize(10f);
+            tp.setColor(overTray ? cAccent : cSub);
+            String hint = dragging ? "Drop here to put it back in Samsung's place"
+                    : "Drag an item and drop it at an edge, by the camera, or between items";
+            c.drawText(hint, screenW / 2, TRAY_Y + TRAY_H / 2 + 3.5f, tp);
+        }
 
         // elements (dragged one last, on top)
         boolean animating = false;
@@ -635,7 +646,7 @@ final class PositionView extends View {
                 if (!moved && Math.abs(e.getX() - downX) < slop && Math.abs(e.getY() - downY) < slop) return true;
                 moved = true;
                 fx = x; fy = Math.max(BAR_Y + 4, Math.min(TOTAL_H - 8, y));
-                boolean tray = y > TRAY_Y - 6;
+                boolean tray = !compact && y > TRAY_Y - 6;
                 if (tray != overTray) { overTray = tray; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
                 Plan before = cand;
                 if (tray) {
