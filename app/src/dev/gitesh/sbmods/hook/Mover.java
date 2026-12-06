@@ -404,7 +404,10 @@ final class Mover {
         if (Math.abs(gap) >= 1f) box.setTranslationX(box.getTranslationX() + Math.round(gap));
     }
 
-    /** Where the visible ink of a text or image view really is (screen px): {left, right}. Other views: their box. */
+    private final float[] gbBuf = new float[2];
+    private final android.graphics.RectF gbRect = new android.graphics.RectF();
+
+    /** Where the visible ink of a text or image view really is (screen px): {left, right}. Other views: their box. Reused buffer: read before the next call. */
     private float[] glyphBounds(View v) {
         v.getLocationOnScreen(tloc);
         float l = tloc[0], r = tloc[0] + v.getWidth();
@@ -422,7 +425,8 @@ final class Mover {
                 android.widget.ImageView iv = (android.widget.ImageView) v;
                 android.graphics.drawable.Drawable d = iv.getDrawable();
                 if (d != null) {
-                    android.graphics.RectF rc = new android.graphics.RectF(d.getBounds());
+                    android.graphics.RectF rc = gbRect;
+                    rc.set(d.getBounds());
                     if (rc.isEmpty()) rc.set(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
                     iv.getImageMatrix().mapRect(rc);
                     l = tloc[0] + iv.getPaddingLeft() + rc.left;
@@ -430,7 +434,8 @@ final class Mover {
                 }
             }
         } catch (Throwable ignored) {}
-        return new float[]{l, r};
+        gbBuf[0] = l; gbBuf[1] = r;
+        return gbBuf;
     }
 
     private java.lang.ref.WeakReference<View> speedBox = new java.lang.ref.WeakReference<>(null);
