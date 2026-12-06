@@ -761,8 +761,9 @@ final class BackChip {
         sp.setStrokeWidth(Math.max(1f, 1.7f * dk));
         sp.setColor(color);
         android.graphics.Path ch = new android.graphics.Path();
-        float hh = 3.3f * dk, mid = px / 2f, w = 3.4f * dk, left = (chev - w) / 2f;   // a plain chevron, like the faded pill's "‹"
-        ch.moveTo(left + w, mid - hh); ch.lineTo(left, mid); ch.lineTo(left + w, mid + hh);
+        float tip = 1.6f * dk, hh = 3.3f * dk, mid = px / 2f;   // back arrow: head, then shaft to the right (user prefers it to a chevron)
+        ch.moveTo(tip + 3.2f * dk, mid - hh); ch.lineTo(tip, mid); ch.lineTo(tip + 3.2f * dk, mid + hh);
+        ch.moveTo(tip, mid); ch.lineTo(tip + 8f * dk, mid);
         cv.drawPath(ch, sp);
         android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(ctx.getResources(), bm);
         bd.setBounds(0, 0, chev + px, px);
