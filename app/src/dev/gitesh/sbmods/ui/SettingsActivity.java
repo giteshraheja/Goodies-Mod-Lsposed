@@ -733,7 +733,8 @@ public final class SettingsActivity extends Activity {
         final List<View> views = new ArrayList<>();
     }
     private static final Object SUMMARY_TAG = new Object();
-    private static final int TILE_H = 76;
+    private static final int TILE_H = 80;
+    private static final Object CAPTION_TAG = new Object();
     private final List<Section> sections = new ArrayList<>();
     private android.app.Dialog sheetDlg;
     private String sheetName;
@@ -767,17 +768,17 @@ public final class SettingsActivity extends Activity {
             if (i % 2 == 0) {
                 row = new LinearLayout(this);
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-                rp.setMargins(0, 0, 0, dp(Ui.S3));
+                rp.setMargins(0, 0, 0, dp(Ui.S2));
                 page.addView(row, rp);
             }
             Section sec = sections.get(i);
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(TILE_H), 1);
-            if (i % 2 == 0) tp.setMarginEnd(dp(Ui.S3) / 2); else tp.setMarginStart(dp(Ui.S3) / 2);
+            if (i % 2 == 0) tp.setMarginEnd(dp(Ui.S2) / 2); else tp.setMarginStart(dp(Ui.S2) / 2);
             row.addView(tile(tab, sec.name, summary(sec.views, sec.name)), tp);
         }
         if (sections.size() % 2 == 1) {
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, 1, 1);
-            fp.setMarginStart(dp(Ui.S3) / 2);
+            fp.setMarginStart(dp(Ui.S2) / 2);
             row.addView(new View(this), fp);
         }
         refillSheet();
@@ -803,7 +804,7 @@ public final class SettingsActivity extends Activity {
         hdr.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         if (pinned) hdr.addView(Ui.text(this, "\u2605", Ui.T_CAPTION, pal.accInk, 600));   // pinned to the Bar tab
         t.addView(hdr, new LinearLayout.LayoutParams(-1, -2));
-        TextView s = Ui.text(this, sum.isEmpty() ? "Tap to open" : sum, Ui.T_CAPTION, cSub, 500);
+        TextView s = Ui.text(this, sum.isEmpty() ? "Tap to open" : sum, Ui.T_VALUE, (cText & 0x00FFFFFF) | 0xD9000000, 500);   // near-black: cSub grey was hard to read on glass
         s.setMaxLines(2);
         s.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
@@ -824,29 +825,67 @@ public final class SettingsActivity extends Activity {
     }
 
     /** What a section is set to, in a few words: chosen options, values and switches that are on (up to 3). */
+    // summary state, one pass at a time (main thread)
+    private String sumName;
+    private boolean sumSawSwitch, sumOff;
+    private String sumCaption;
+
+    /**
+     * What a tile says under its name, so the two read together: a switch that is the tile itself shows "On" / "Off";
+     * chosen options and values follow (numbers with their unit, "4 digits"); other switches that are on by name;
+     * nothing set: the card's own one-line description. Up to 3 parts.
+     */
     private String summary(List<View> views, String name) {
         List<String> out = new ArrayList<>();
-        out.add(name);   // placeholder: a part that only repeats the tile's own name says nothing
+        sumName = name; sumSawSwitch = false; sumOff = false; sumCaption = null;
         for (View v : views) collect(v, out);
-        out.remove(0);
+        if (sumOff) return "Off";
+        if (out.isEmpty() && sumCaption != null) return sumCaption;
         return android.text.TextUtils.join(" \u00b7 ", out);
     }
 
+    /** True when a switch's title is about the same thing as the tile ("Show a back button" on "Back button"). */
+    private static boolean sameTopic(String tile, String sw) {
+        String s = sw.toLowerCase(Locale.ROOT);
+        for (String w : tile.toLowerCase(Locale.ROOT).split("[^a-z]+")) {
+            if (w.length() < 4) continue;
+            String stem = w.endsWith("s") ? w.substring(0, w.length() - 1) : w;
+            if (s.contains(stem)) return true;
+        }
+        return false;
+    }
+
     private void collect(View v, List<String> out) {
-        if (out.size() >= 4 || v.getVisibility() != View.VISIBLE) return;
-        if (v instanceof Ui.Switch) {
-            CharSequence d = v.getContentDescription();
-            if (((Ui.Switch) v).isChecked() && d != null && d.length() > 0 && !out.contains(d.toString())) out.add(d.toString());
+        if (sumOff || out.size() >= 3 || v.getVisibility() != View.VISIBLE) return;
+        if (v.getTag() == CAPTION_TAG && sumCaption == null && v instanceof TextView) {
+            CharSequence c = ((TextView) v).getText();
+            if (c != null && c.length() > 0) sumCaption = c.toString();
             return;
         }
-        if (v instanceof TextView && (v.isSelected() || v.getTag() == SUMMARY_TAG)) {
+        if (v instanceof Ui.Switch) {
+            CharSequence d = v.getContentDescription();
+            String t = d == null ? "" : d.toString();
+            boolean on = ((Ui.Switch) v).isChecked(), first = !sumSawSwitch;
+            sumSawSwitch = true;
+            if (first && (sameTopic(sumName, t) || t.equalsIgnoreCase(sumName))) {
+                if (!on) { sumOff = true; return; }   // the tile's own switch is off: that is all there is to say
+                out.add("On");
+                return;
+            }
+            if (on && !t.isEmpty() && !t.equalsIgnoreCase(sumName) && !out.contains(t)) out.add(t);
+            return;
+        }
+        if (v instanceof TextView && (v.isSelected() || v.getTag() == SUMMARY_TAG || v.getTag() instanceof String)) {
             CharSequence tx = ((TextView) v).getText();
-            if (tx != null && tx.length() > 0 && !out.contains(tx.toString())) out.add(tx.toString());
+            if (tx == null || tx.length() == 0) return;
+            String t = tx.toString();
+            if (v.getTag() instanceof String && t.matches("\\d+")) t = t + " " + v.getTag();   // "4" -> "4 digits"
+            if (!t.equalsIgnoreCase(sumName) && !out.contains(t)) out.add(t);
             return;
         }
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount() && out.size() < 4; i++) collect(g.getChildAt(i), out);
+            for (int i = 0; i < g.getChildCount() && out.size() < 3 && !sumOff; i++) collect(g.getChildAt(i), out);
         }
     }
 
@@ -3474,6 +3513,7 @@ public final class SettingsActivity extends Activity {
             final String title = cardTitle == null || cardTitle.isEmpty() ? "About this" : cardTitle, text = help;
             int end = help.indexOf(". ");
             subSlot.setText(end > 0 ? help.substring(0, end + 1) : help);
+            subSlot.setTag(CAPTION_TAG);   // a tile with nothing set shows this line
             subSlot.setVisibility(View.VISIBLE);
             subSlot.setOnClickListener(v -> showInfo(title, text));
         }
@@ -3697,7 +3737,11 @@ public final class SettingsActivity extends Activity {
         LinearLayout box = block(title);
         final String key = rowKey(title);
         reg(title, null, box, true);
-        box.addView(segmented(labels, Math.max(0, selected), v -> { touch(key); s.set(v); }));
+        LinearLayout seg = segmented(labels, Math.max(0, selected), v -> { touch(key); s.set(v); });
+        int p0 = title.lastIndexOf('('), p1 = title.lastIndexOf(')');
+        if (p0 >= 0 && p1 == title.length() - 1 && p1 > p0 + 1)   // "(digits)": a tile shows "4 digits", not just "4"
+            for (int i = 0; i < seg.getChildCount(); i++) if (seg.getChildAt(i).isSelected()) seg.getChildAt(i).setTag(title.substring(p0 + 1, p1));
+        box.addView(seg);
     }
 
     /** Segmented control directly under the previous row (no title). */
