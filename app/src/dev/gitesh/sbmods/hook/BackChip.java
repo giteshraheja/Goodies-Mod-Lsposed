@@ -636,7 +636,8 @@ final class BackChip {
             if (forced) { setFaded(c, true); main.removeCallbacks(fadeTask); forcedFade = true; }
             else if (forcedFade) { forcedFade = false; setFaded(c, false); }
             boolean tiny = mergeWanted || compactWanted;
-            boolean capsule = tiny || (cfg.backStyle == 1 && !faded);   // the tab keeps its chevron + icon even after the pill fades
+            boolean iconOnly = faded && !forced && lastPkg != null;   // faded: arrow + app icon, no name (leaves room for notification icons)
+            boolean capsule = tiny || iconOnly || (cfg.backStyle == 1 && !faded);
             applyLook(c, capsule);
             if (!forced) scheduleFade(cfg);
             if (tiny) {
@@ -645,6 +646,9 @@ final class BackChip {
                 c.setCompoundDrawablePadding(0);
                 // attached to a capsule: the first 11 dp hide under its rounded end; on its own: normal small padding
                 c.setPadding(Math.round((mergeWanted ? 9 + 1 : 3) * c.getResources().getDisplayMetrics().density), Math.round(1.5f * dk), Math.round(2.5f * dk), Math.round(1.5f * dk));
+            } else if (iconOnly && c.getCompoundDrawables()[0] != null) {
+                c.setText("");
+                c.setCompoundDrawablePadding(0);
             } else if (capsule) {
                 SpannableStringBuilder sb = new SpannableStringBuilder(label);
                 c.setText(sb);
@@ -667,7 +671,7 @@ final class BackChip {
         if (!faded) main.postDelayed(fadeTask, cfg.backFadeSec * 1000L);
     }
 
-    /** After the chosen time: the pill melts away and only dimmed "‹ Name" text stays. */
+    /** After the chosen time: the pill melts away and only the arrow + app icon stay. */
     private void fadeOut() {
         final TextView c = chip;
         if (c == null || faded || c.getVisibility() != View.VISIBLE) return;

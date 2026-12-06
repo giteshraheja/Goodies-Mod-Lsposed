@@ -1917,10 +1917,10 @@ public final class SettingsActivity extends Activity {
 
         group("backfade", "When it appears", null, true);
         cardReset((c, d) -> c.backFadeSec = d.backFadeSec);
-        segmentedBlock("Fade to plain text after", new String[]{"Never", "5 s", "10 s", "30 s"},
+        segmentedBlock("Shrink to arrow + icon after", new String[]{"Never", "5 s", "10 s", "30 s"},
                 cfg.backFadeSec <= 0 ? 0 : cfg.backFadeSec <= 5 ? 1 : cfg.backFadeSec <= 10 ? 2 : 3,
                 v -> { cfg.backFadeSec = new int[]{0, 5, 10, 30}[v]; apply(); });
-        endGroup("The pill fades to plain text after this long. It comes back in full when you switch apps.");
+        endGroup("After this long the pill shrinks to just the arrow and app icon, leaving room for notification icons. It comes back in full when you switch apps.");
 
         final String[] liveNames = {"Keep both side by side", "Back button as plain text", "Hide the back button",
                 "Stack (flick to swap)", "Merge (a small back tab on the live activity)"};
