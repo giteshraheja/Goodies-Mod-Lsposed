@@ -649,7 +649,7 @@ final class BackChip {
                 SpannableStringBuilder sb = new SpannableStringBuilder(label);
                 c.setText(sb);
             } else {
-                SpannableStringBuilder sb = new SpannableStringBuilder("\u2039"); // drawn as a chevron
+                SpannableStringBuilder sb = new SpannableStringBuilder("\u2039"); // drawn as the back arrow (ChevronSpan)
                 sb.setSpan(new dev.gitesh.sbmods.ChevronSpan(), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 sb.append(label);
                 c.setText(sb);
