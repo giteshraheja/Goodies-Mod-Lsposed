@@ -367,6 +367,52 @@ final class BackChip {
         return false;
     }
 
+    // ---- outline around Samsung's live activity (music, timer, call): it has none and vanishes over an app of its own colour
+    private android.graphics.drawable.GradientDrawable ring;
+    private java.lang.ref.WeakReference<View> ringOn = new java.lang.ref.WeakReference<>(null);
+    private static boolean ringLogged;
+
+    /** Runs before every frame: finds the drawn capsule (cached lookups), keeps the ring on it and its size in step. */
+    private void syncCapsuleRing() {
+        TextView c = chip;
+        View lb = c == null ? null : liveView(c.getRootView());
+        View t = capsuleShown(lb) ? drawnCapsule(lb) : null;
+        View old = ringOn.get();
+        if (old != t) {
+            if (old != null && ring != null) old.getOverlay().remove(ring);
+            ringOn = new java.lang.ref.WeakReference<>(t);
+            if (t == null) return;
+            if (ring == null) {
+                float d = t.getResources().getDisplayMetrics().density;
+                ring = new android.graphics.drawable.GradientDrawable();
+                ring.setColor(0);
+                ring.setStroke(Math.max(2, Math.round(1.2f * d)), (Ui.CHIP_FG & 0x00FFFFFF) | 0xB3000000);   // same line as the back pill's
+            }
+            ring.setBounds(0, 0, 0, 0);
+            t.getOverlay().add(ring);
+            if (!ringLogged) { ringLogged = true; Log.i("capsule outline on " + t.getClass().getSimpleName() + " " + t.getWidth() + "x" + t.getHeight()); }
+        }
+        if (t != null && (ring.getBounds().width() != t.getWidth() || ring.getBounds().height() != t.getHeight())) {
+            ring.setBounds(0, 0, t.getWidth(), t.getHeight());
+            ring.setCornerRadius(t.getHeight() / 2f);
+        }
+    }
+
+    /** The outermost view in the capsule's first-visible-child chain that paints a background (the pill itself). */
+    private static View drawnCapsule(View lb) {
+        View v = lb;
+        for (int guard = 0; v != null && guard < 8; guard++) {
+            if (v.getBackground() != null && v.getWidth() > 0 && v.getHeight() > 0) return v;
+            if (!(v instanceof ViewGroup)) break;
+            ViewGroup g = (ViewGroup) v;
+            View first = null;
+            for (int i = 0; i < g.getChildCount(); i++) { View k = g.getChildAt(i); if (k.getVisibility() == View.VISIBLE) { first = k; break; } }
+            v = first;
+        }
+        if (!ringLogged) { ringLogged = true; Log.w("capsule outline: no painted view found in " + lb.getClass().getSimpleName()); }
+        return null;
+    }
+
     /** Fill + a thin outline (boundary) in the text colour, so the button stays readable on any wallpaper. */
     private void setPill(int fill) {
         if (pill == null) return;
@@ -421,6 +467,9 @@ final class BackChip {
     }
 
     void detach() {
+        View rv = ringOn.get();   // back pill off: take our outline off Samsung's capsule too
+        if (rv != null && ring != null) rv.getOverlay().remove(ring);
+        ringOn = new java.lang.ref.WeakReference<>(null);
         mergeWanted = false;
         mergeApplied = false;
         View nb0 = notifBox.get();
@@ -481,6 +530,7 @@ final class BackChip {
         syncRow();
         syncSliver();
         syncMerge();
+        syncCapsuleRing();
         boolean capsule = (owner.config().backStyle == 1 || mergeWanted || compactWanted) && !faded;
         int color = capsule ? Ui.CHIP_FG : clock.getCurrentTextColor();
         if (faded) color = (color & 0x00FFFFFF) | 0xB0000000;     // dimmed text, no pill
