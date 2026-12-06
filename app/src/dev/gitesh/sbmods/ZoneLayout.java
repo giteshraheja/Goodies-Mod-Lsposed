@@ -31,6 +31,14 @@ public final class ZoneLayout {
         public int[] to = new int[ELEMENTS];
         public int[] side = new int[ELEMENTS];
 
+        /** Overwrites this plan with o (no allocation); returns this. */
+        public Plan copyFrom(Plan o) {
+            for (int i = 0; i < ELEMENTS; i++) {
+                mode[i] = o.mode[i]; right[i] = o.right[i]; off[i] = o.off[i]; to[i] = o.to[i]; side[i] = o.side[i];
+            }
+            return this;
+        }
+
         public Plan copy() {
             Plan p = new Plan();
             for (int i = 0; i < ELEMENTS; i++) {

@@ -39,6 +39,9 @@ final class Mover {
     private final boolean[] mvBuf = new boolean[ZoneLayout.ELEMENTS];
     private final IdentityHashMap<View, Float> shiftBuf = new IdentityHashMap<>();
     private final IdentityHashMap<View, Boolean> keepBuf = new IdentityHashMap<>();
+    private final ZoneLayout.Plan planBuf = new ZoneLayout.Plan(), pxBuf = new ZoneLayout.Plan();
+    private final Rect clipBuf = new Rect(), curClip = new Rect();
+    private final ViewFinder finder = new ViewFinder();
     private static final String[] LEFT_IDS = {"notificationIcons"}, RIGHT_NET = {"statusIcons"}, RIGHT_ALL = {"networkSpeed", "statusIcons"};
 
     /** views: clock, temperature label, battery, back button, date (any may be null), in ZoneLayout element order. */
@@ -48,13 +51,12 @@ final class Mover {
         java.util.Arrays.fill(views, null);
         System.arraycopy(viewsIn, 0, views, 0, Math.min(viewsIn.length, views.length));
         if (views[ZoneLayout.NETSPEED] == null) {
-            int nid = id(root, "networkSpeed");
-            views[ZoneLayout.NETSPEED] = nid == 0 ? null : root.findViewById(nid);
+            views[ZoneLayout.NETSPEED] = find(root, "networkSpeed");
         }
         applyEdge(c, root);   // uses rightReserve from the previous frame
         applyItemGap(c, root);
         applyNetMerge(c, root);
-        ZoneLayout.Plan plan = c.plan.copy();
+        ZoneLayout.Plan plan = planBuf.copyFrom(c.plan);
         if ((c.backLive == 3 || c.backLive == 4) && BackChip.stackLive) plan.mode[ZoneLayout.BACK] = ZoneLayout.STOCK;   // Stack: shares the live activity's spot
         if (!c.dateSeparate) plan.mode[ZoneLayout.DATE] = ZoneLayout.STOCK;
         // stuck to an item that isn't showing: take that item's place in the chain (see ZoneLayout.resolveHidden; same rule as the preview)
@@ -112,8 +114,8 @@ final class Mover {
             if (side == null) continue;
             if (side.getId() == endId) endBox = side; else startBox = side;
         }
-        if (startBox == null) startBox = (ViewGroup) root.findViewById(startId);
-        if (endBox == null) endBox = (ViewGroup) root.findViewById(endId);
+        if (startBox == null) startBox = (ViewGroup) finder.find(root, startId);
+        if (endBox == null) endBox = (ViewGroup) finder.find(root, endId);
         float gapPx = (c.itemGap >= 0 ? c.itemGap : 6) * density;
 
         // ---- 2. where the edges are
@@ -142,7 +144,7 @@ final class Mover {
         if (c.edgeEff() >= 0) { leftEdge = c.edgeEff() * density; rightEdge = c.edgeEff() * density; }
 
         // ---- 3. solve: positions of the placed items, and how much room Samsung's icons give up
-        ZoneLayout.Plan px = plan.copy();
+        ZoneLayout.Plan px = pxBuf.copyFrom(plan);
         for (int i = 0; i < ZoneLayout.ELEMENTS; i++) px.off[i] = Math.round(plan.off[i] * density);
         // no back button right now: things stuck to it take its spot - right after the live activity if one shows, else the far left
         View notifBox = null;
@@ -153,8 +155,7 @@ final class Mover {
             if (BackChip.capsuleShown(live)) {
                 live.getLocationOnScreen(loc);
                 nat[ZoneLayout.BACK] = loc[0] - rloc[0] - live.getTranslationX() + live.getWidth() + gapPx;
-                int nbid = id(root, "start_side_notif_and_chip_container");
-                notifBox = nbid == 0 ? null : root.findViewById(nbid);
+                notifBox = find(root, "start_side_notif_and_chip_container");
             }
         }
         // the network-speed text has blank padding inside its box: space it by the drawn text so the gap to its neighbours is exactly "space between items"
@@ -223,8 +224,8 @@ final class Mover {
         // ---- 6. Samsung's icons that still reach into the space of placed items are cut off cleanly
         // (only Samsung's icons themselves: the battery lives in the same box and must not be cut)
         String[] left = LEFT_IDS, right = netPlaced ? RIGHT_NET : RIGHT_ALL;
-        for (String n : left) { int id = id(root, n); clipTo(id == 0 ? null : root.findViewById(id), false, ln[1], rloc[0]); }
-        for (String n : right) { int id = id(root, n); clipTo(id == 0 ? null : root.findViewById(id), true, ln[3], rloc[0]); }
+        for (String n : left) clipTo(find(root, n), false, ln[1], rloc[0]);
+        for (String n : right) clipTo(find(root, n), true, ln[3], rloc[0]);
         if (netPlaced && views[ZoneLayout.NETSPEED] != null && views[ZoneLayout.NETSPEED].getClipBounds() != null) views[ZoneLayout.NETSPEED].setClipBounds(null);   // placed: drop a cut left from when it sat in Samsung's place
 
         for (java.util.Iterator<View> it = applied.keySet().iterator(); it.hasNext(); ) {
@@ -242,11 +243,11 @@ final class Mover {
         v.getLocationOnScreen(loc);
         float lx = limit + rootLeft - loc[0];            // limit in the view's own coordinates
         Rect cb = null;
-        if (!cutLeft && lx < v.getWidth()) cb = new Rect(0, 0, Math.max(0, Math.round(lx)), v.getHeight());
-        if (cutLeft && lx > 0) cb = new Rect(Math.min(v.getWidth(), Math.round(lx)), 0, v.getWidth(), v.getHeight());
-        Rect cur = v.getClipBounds();
-        if (cb == null) { if (cur != null) v.setClipBounds(null); return; }
-        if (!cb.equals(cur)) v.setClipBounds(cb);
+        if (!cutLeft && lx < v.getWidth()) { cb = clipBuf; cb.set(0, 0, Math.max(0, Math.round(lx)), v.getHeight()); }
+        if (cutLeft && lx > 0) { cb = clipBuf; cb.set(Math.min(v.getWidth(), Math.round(lx)), 0, v.getWidth(), v.getHeight()); }
+        boolean hasClip = v.getClipBounds(curClip);   // (the no-argument getter allocates a copy)
+        if (cb == null) { if (hasClip) v.setClipBounds(null); return; }
+        if (!hasClip || !cb.equals(curClip)) v.setClipBounds(cb);   // the view copies it
         for (java.lang.ref.WeakReference<View> r : clipped) if (r.get() == v) return;
         clipped.add(new java.lang.ref.WeakReference<>(v));
     }
@@ -256,8 +257,7 @@ final class Mover {
 
     /** "Space between items": the gap in front of the clock row (between the battery and the temperature / clock). */
     private void applyItemGap(Config c, View root) {
-        int id = id(root, "right_clock_container");
-        View v = id == 0 ? null : root.findViewById(id);
+        View v = find(root, "right_clock_container");
         if (v == null || !(v.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
         ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
         int[] o = origGap.get(v);
@@ -293,8 +293,7 @@ final class Mover {
             mobileBox = new java.lang.ref.WeakReference<>(box);
         }
         if (box == null) return;
-        int wid = id(root, "wifi_signal");
-        View wifi = wid == 0 ? null : root.findViewById(wid);
+        View wifi = find(root, "wifi_signal");
         boolean wifiUp = wifi != null && wifi.isShown() && wifi.getWidth() > 0;
         if (c.mergeNet && wifiUp) {
             if (hookMobile(box)) {   // Samsung's own layout leaves the icon out: no room kept for it
@@ -451,15 +450,13 @@ final class Mover {
         }
         if (sp == null) return;
         if (c.itemGap < 0 || !sp.isShown() || sp.getWidth() <= 0) { if (sp.getTranslationX() != 0) sp.setTranslationX(0); return; }
-        int wid = id(root, "wifi_signal");
-        View wifi = wid == 0 ? null : root.findViewById(wid);
+        View wifi = find(root, "wifi_signal");
         if (wifi == null || !wifi.isShown() || wifi.getWidth() <= 0) return;
         float sr = lastLeafRight(sp);
         if (sr < 0) return;
         float wl = glyphBounds(wifi)[0];
         // other icons (mute, hotspot...) may sit between the speed text and Wi-Fi: keep the gap to the nearest one
-        int eid = id(root, "status_bar_end_side_content");
-        View eb = eid == 0 ? null : root.findViewById(eid);
+        View eb = find(root, "status_bar_end_side_content");
         if (eb != null) {
             sp.getLocationOnScreen(tloc);
             float natL = tloc[0] - sp.getTranslationX() + sp.getWidth() / 2f;
@@ -558,6 +555,9 @@ final class Mover {
     private final java.util.HashMap<String, Integer> ids = new java.util.HashMap<>();
 
     /** SystemUI view id by name, looked up once (by-name lookups are slow and this runs every frame). */
+    /** findViewById by name, remembered between frames (see ViewFinder). */
+    private View find(View root, String name) { return finder.find(root, id(root, name)); }
+
     private int id(View root, String name) {
         Integer v = ids.get(name);
         if (v == null) { v = root.getResources().getIdentifier(name, "id", "com.android.systemui"); Log.missId(v, name, "moving status bar items"); ids.put(name, v); }

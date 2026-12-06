@@ -67,7 +67,7 @@ final class BackChip {
 
     private boolean sliverApplied, sliverWanted, restingBlank, mergeWanted, mergeApplied, compactWanted;
     private java.lang.ref.WeakReference<View> notifBox = new java.lang.ref.WeakReference<>(null);
-    private final int[] hl = new int[2], hl2 = new int[2];
+    private final int[] hl = new int[2], hl2 = new int[2], la = new int[2], lb2 = new int[2];
 
     /** Is this screen point on the back button? In Merge mode only the part that sticks out of the live activity counts. */
     boolean hitBack(float x, float y) {
@@ -102,7 +102,7 @@ final class BackChip {
         if (lb != null && capsuleShown(lb) && c.getWidth() > 0) {
             float d = c.getResources().getDisplayMetrics().density;
             int overlap = Math.round(11 * d);
-            int[] a = new int[2], b = new int[2];
+            int[] a = la, b = lb2;
             c.getLocationOnScreen(a);
             lb.getLocationOnScreen(b);
             float natX = a[0] - c.getTranslationX(), natY = a[1] - c.getTranslationY();
@@ -165,6 +165,7 @@ final class BackChip {
     }
 
     private static int liveId, callId, aospId;
+    private static final ViewFinder LIVE_FIND = new ViewFinder();   // liveView runs before every frame
 
     /** The live activity next to the back button: One UI's capsule (music, timer), else the phone-call / cast chip, which
      *  Samsung keeps in its own box nearer the clock (samsung_status_bar_chips_container), else Android's own chip
@@ -179,11 +180,11 @@ final class BackChip {
             Log.missId(liveId, "samsung_ongoing_activity_chip_container", "the back pill beside live activities");
             if (liveId == 0) return null;
         }
-        View live = root.findViewById(liveId);
+        View live = LIVE_FIND.find(root, liveId);
         if (capsuleShown(live)) return live;
-        View v = callId == 0 ? null : root.findViewById(callId);
+        View v = LIVE_FIND.find(root, callId);
         if (capsuleShown(v)) return v;
-        v = aospId == 0 ? null : root.findViewById(aospId);
+        v = LIVE_FIND.find(root, aospId);
         return capsuleShown(v) ? v : live;
     }
 
@@ -199,7 +200,7 @@ final class BackChip {
             float d = c.getResources().getDisplayMetrics().density;
             int inset = Math.round(9 * d), show = Math.round(4 * d);
             int w = Math.max(Math.round(30 * d), lb.getWidth() - 2 * inset);
-            int[] a = new int[2], b = new int[2];
+            int[] a = la, b = lb2;
             c.getLocationOnScreen(a);
             lb.getLocationOnScreen(b);
             float natX = a[0] - c.getTranslationX(), natY = a[1] - c.getTranslationY();
