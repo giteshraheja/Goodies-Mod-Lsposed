@@ -155,7 +155,8 @@ final class TipTicker {
         View root = clock.getRootView();
         ViewGroup host = bar != null && bar.getParent() instanceof FrameLayout ? (ViewGroup) bar.getParent()
                 : root instanceof FrameLayout ? (ViewGroup) root : null;
-        if (host == null || !host.isShown() || host.getWidth() < 100 || host.getHeight() <= 0) return false;
+        float dd = ctx.getResources().getDisplayMetrics().density;   // a bar squeezed to a sliver (AOD / dozing) has no room
+        if (host == null || !host.isShown() || host.getWidth() < 100 || host.getHeight() < 16 * dd) return false;
         stop();
 
         float d = ctx.getResources().getDisplayMetrics().density;

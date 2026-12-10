@@ -937,10 +937,13 @@ public final class Controller {
         }
     };
 
-    private int[] curShift = {0, 0};      // offset we added
-    private float lastX, lastY;              // translation right after our last change
+    private int[] curShift = {0, 0};      // offset we added (px)
 
-    /** Moves the whole status bar row (Samsung's icons too) by a few pixels to spread wear. */
+    /**
+     * Moves the whole status bar row (Samsung's icons too) by a few pixels to spread wear. Uses the row's scroll,
+     * not its translation: Samsung animates the translation around wake / unlock, and reading a half-done value
+     * as our base left the row stuck ~20 px low (taller-looking bar). Samsung never scrolls this row.
+     */
     private void applyShift(boolean on) {
         TextView clock = clockRef.get();
         int id = ctx.getResources().getIdentifier("status_bar_contents", "id", Config.SYSUI);
@@ -949,27 +952,18 @@ public final class Controller {
         View old = shiftedRef.get();
         if (old != null && old != row) { removeShift(old); shiftedRef = new WeakReference<>(null); }
         if (row == null) return;
-        // Someone else set the translation since our last step: our offset is gone, start from theirs.
-        if (row == old && (row.getTranslationX() != lastX || row.getTranslationY() != lastY)) curShift = new int[]{0, 0};
-        float baseX = row.getTranslationX() - curShift[0], baseY = row.getTranslationY() - curShift[1];
         if (on) {
             shiftStep = (shiftStep + 1) % SHIFT.length;
             curShift = SHIFT[shiftStep].clone();
         } else {
             curShift = new int[]{0, 0};
         }
-        row.setTranslationX(baseX + curShift[0]);
-        row.setTranslationY(baseY + curShift[1]);
-        lastX = row.getTranslationX();
-        lastY = row.getTranslationY();
+        row.scrollTo(-curShift[0], -curShift[1]);
         shiftedRef = new WeakReference<>(row);
     }
 
     private void removeShift(View row) {
-        if (row.getTranslationX() == lastX && row.getTranslationY() == lastY) {
-            row.setTranslationX(lastX - curShift[0]);
-            row.setTranslationY(lastY - curShift[1]);
-        }
+        row.scrollTo(0, 0);
         curShift = new int[]{0, 0};
     }
 
