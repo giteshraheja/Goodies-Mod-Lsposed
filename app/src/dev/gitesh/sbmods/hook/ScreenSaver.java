@@ -68,12 +68,24 @@ final class ScreenSaver {
                 if (batteryPct(c, ch) <= Global.gint(c, "sbmods_hz_low_at", 20) && !ch[0]) eff = Math.min(eff, low);
             }
             if (eff >= 120) eff = 0;
-            float cur = Settings.System.getFloat(c.getContentResolver(), "peak_refresh_rate", 0f);
-            int curCap = cur >= 119f || cur <= 0f ? 0 : Math.round(cur);
-            if (curCap == eff) return;
             ContentResolver cr = c.getContentResolver();
-            if (eff == 0) { if (cr.delete(Settings.System.getUriFor("peak_refresh_rate"), null, null) < 1) Settings.System.putString(cr, "peak_refresh_rate", null); }
-            else Settings.System.putString(cr, "peak_refresh_rate", eff + ".0");
+            String curS = Settings.System.getString(cr, "peak_refresh_rate");
+            float cur = Settings.System.getFloat(cr, "peak_refresh_rate", 0f);
+            int curCap = cur >= 119f || cur <= 0f ? 0 : Math.round(cur);
+            int ours = Global.gint(c, "sbmods_hz_set", 0);   // the cap WE wrote (0 = none): only that one is ours to undo
+            if (eff == 0) {
+                if (ours == 0) return;   // a cap set by Samsung or another app stays
+                Global.gput(c, "sbmods_hz_set", "0");
+                if (curCap != ours) return;   // changed by someone else since: theirs now
+                String prev = Global.gstr(c, "sbmods_hz_prev");
+                if (prev != null && prev.matches("[0-9.]+")) Settings.System.putString(cr, "peak_refresh_rate", prev);
+                else if (cr.delete(Settings.System.getUriFor("peak_refresh_rate"), null, null) < 1) Settings.System.putString(cr, "peak_refresh_rate", null);
+                return;
+            }
+            if (curCap == eff && ours == eff) return;
+            if (ours == 0) Global.gput(c, "sbmods_hz_prev", curS != null && curS.matches("[0-9.]+") ? curS : "none");   // put back when ours ends
+            Settings.System.putString(cr, "peak_refresh_rate", eff + ".0");
+            Global.gput(c, "sbmods_hz_set", String.valueOf(eff));
         } catch (Throwable t) { Log.w("hz apply: " + t); }
     }
 

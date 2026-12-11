@@ -40,7 +40,11 @@ if [ "$1" = "all" ]; then
   o=$(settings get global sbmods_anim_orig)
   case "$o" in [0-9.]*,[0-9.]*,[0-9.]*) w=${o%%,*}; r=${o#*,}; t=${r%%,*}; a=${r#*,}; settings put global window_animation_scale $w; settings put global transition_animation_scale $t; settings put global animator_duration_scale $a;; esac
   # top screen speed: remove the cap only if it is ours (the note is a global that is wiped below)
-  for k in sbmods_hz_max sbmods_hz_psm sbmods_hz_low; do case "$(settings get global $k)" in 60|96) settings delete system peak_refresh_rate >/dev/null 2>&1;; esac; done
+  o=$(settings get global sbmods_hz_set); c=$(settings get system peak_refresh_rate)
+  case "$o" in 60|96) if [ "${c%%.*}" = "$o" ]; then
+    p=$(settings get global sbmods_hz_prev)
+    case "$p" in [0-9]*) settings put system peak_refresh_rate "$p";; *) settings delete system peak_refresh_rate >/dev/null 2>&1;; esac
+  fi;; esac
   # system apps the owner took off the doze whitelist: back on it (the list is a global that is wiped below)
   for p in $(settings get global sbmods_wl_sys 2>/dev/null); do case "$p" in ''|*[!A-Za-z0-9._]*) ;; *.*) dumpsys deviceidle sys-whitelist +$p >/dev/null 2>&1;; esac; done
   # ... and the other apps the owner took off it (sbmods_wl_user)

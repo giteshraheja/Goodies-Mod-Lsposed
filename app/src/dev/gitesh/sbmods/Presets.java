@@ -41,8 +41,8 @@ public final class Presets {
     public static final Preset[] ALL = {
             new Preset("Temperature only", "12:30  34", true, S, 0, Config.AMPM_SMALL, false, 0, 0, Config.SUFFIX_NONE, 100),
             new Preset("Clock with AM/PM", "12:30pm  34", true, B, Config.HOUR_12, Config.AMPM_SMALL, false, 0, 0, Config.SUFFIX_NONE, 100),
-            new Preset("Day + time", "Sun 12:30pm  34°", true, B, Config.HOUR_12, Config.AMPM_SMALL, false, Config.WEEKDAY_SHORT, 0, Config.SUFFIX_DEG, 100),
-            new Preset("Full info", "Sun 1 Nov 12:30pm  34°C", true, B, Config.HOUR_12, Config.AMPM_SMALL, false, Config.WEEKDAY_SHORT, 2, Config.SUFFIX_DEG_C, 85),
+            new Preset("Day + time", "Sun 12:30pm  34°", true, B, Config.HOUR_SYSTEM, Config.AMPM_SMALL, false, Config.WEEKDAY_SHORT, 0, Config.SUFFIX_DEG, 100),
+            new Preset("Full info", "Sun 1 Nov 12:30pm  34°C", true, B, Config.HOUR_SYSTEM, Config.AMPM_SMALL, false, Config.WEEKDAY_SHORT, 2, Config.SUFFIX_DEG_C, 85),
             new Preset("With seconds", "12:30:45  34", true, B, Config.HOUR_SYSTEM, Config.AMPM_HIDDEN, true, 0, 0, Config.SUFFIX_NONE, 100),
             new Preset("Stock (all off)", "12:30", false, S, 0, Config.AMPM_SMALL, false, 0, 0, Config.SUFFIX_NONE, 100),
     };

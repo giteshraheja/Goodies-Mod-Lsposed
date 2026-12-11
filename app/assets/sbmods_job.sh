@@ -122,7 +122,22 @@ case "$cmd" in
       at=$(num "$(settings get global sbmods_hz_low_at)" 20); lv=$(num "$(cat /sys/class/power_supply/battery/capacity 2>/dev/null)" 100)
       case "$(cat /sys/class/power_supply/battery/status 2>/dev/null)" in Charging|Full) ;; *) [ "$lv" -le "$at" ] && [ $l -lt $e ] && e=$l;; esac;;
     esac
-    if [ "$e" -ge 120 ]; then settings delete system peak_refresh_rate >/dev/null 2>&1; else settings put system peak_refresh_rate $e.0; fi
+    # only our own cap is undone (sbmods_hz_set); a cap from Samsung or another app stays (same rule as ScreenSaver.java)
+    cur=$(settings get system peak_refresh_rate); ours=$(settings get global sbmods_hz_set)
+    case "$ours" in 60|96) ;; *) ours=0;; esac
+    cc=${cur%%.*}; case "$cc" in ''|*[!0-9]*) cc=0;; esac; [ "$cc" -ge 119 ] && cc=0
+    if [ "$e" -ge 120 ]; then
+      if [ "$ours" != 0 ]; then
+        sp sbmods_hz_set 0
+        if [ "$cc" = "$ours" ]; then
+          pv=$(settings get global sbmods_hz_prev)
+          case "$pv" in [0-9]*) settings put system peak_refresh_rate "$pv";; *) settings delete system peak_refresh_rate >/dev/null 2>&1;; esac
+        fi
+      fi
+    else
+      if [ "$ours" = 0 ]; then case "$cur" in [0-9]*) sp sbmods_hz_prev "$cur";; *) sp sbmods_hz_prev none;; esac; fi
+      settings put system peak_refresh_rate $e.0; sp sbmods_hz_set $e
+    fi
     sp sbmods_hz_max $n
     if [ "$n" = "0" ]; then sp sbmods_result "Screen speed is not capped"; else sp sbmods_result "Top screen speed is now $n"; fi;;
   gfxcheck) gfxcheck;;

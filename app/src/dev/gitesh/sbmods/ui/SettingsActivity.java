@@ -1589,14 +1589,14 @@ public final class SettingsActivity extends Activity {
         cardReset((c, d) -> { c.hourMode = d.hourMode; c.ampm = d.ampm; c.ampmLower = d.ampmLower; c.seconds = d.seconds; c.leadingZero = d.leadingZero; });
         segmentedBlock("Hour format", new String[]{"Phone's setting", "12-hour", "24-hour"}, cfg.hourMode,
                 v -> { cfg.hourMode = v; apply(); refresh(); });
-        divider();
-        switchRow("Show AM / PM", "Only for the 12-hour format", amOn, v -> {
-            if (v) {
-                if (cfg.ampm == Config.AMPM_HIDDEN) cfg.ampm = Config.AMPM_SMALL;
-                if (ClockFormat.is24h(cfg, sys24)) cfg.hourMode = Config.HOUR_12;
-            } else cfg.ampm = Config.AMPM_HIDDEN;
-            apply(); refresh();
-        });
+        // AM / PM only exists for a 12-hour clock; it never switches the hour format (that silently overrode the phone's 24-hour setting)
+        if (!ClockFormat.is24h(cfg, sys24)) {
+            divider();
+            switchRow("Show AM / PM", "Only for the 12-hour format", amOn, v -> {
+                cfg.ampm = v ? (cfg.ampm == Config.AMPM_HIDDEN ? Config.AMPM_SMALL : cfg.ampm) : Config.AMPM_HIDDEN;
+                apply(); refresh();
+            });
+        }
         if (amOn) {
             segmentedInline(new String[]{"Normal size", "Small"}, cfg.ampm == Config.AMPM_SMALL ? 1 : 0,
                     v -> { cfg.ampm = v == 1 ? Config.AMPM_SMALL : Config.AMPM_NORMAL; apply(); refresh(); });

@@ -287,7 +287,7 @@ final class TapActions {
      */
     private static void togglePowerSaver(Context ctx) {
         boolean on = Settings.Global.getInt(ctx.getContentResolver(), "low_power", 0) == 0;
-        final String done = on ? "Power saving on \u00b7 Light profile" : "Power saving off \u00b7 Standard profile";
+        final String done = on ? "Power saving on \u00b7 Light profile" : "Power saving off";
         new Thread(() -> {
             String method = on ? "psm_turn_on" : "psm_turn_off";
             try {
@@ -312,10 +312,23 @@ final class TapActions {
         }, "sbmods-psm").start();
     }
 
-    /** Samsung's Performance profile follows power saving: on = Light, off = Standard
-     *  (Device Care keeps it in global sem_low_heat_mode, 1 = Light; the system watches that setting). */
+    /** Samsung's Performance profile follows power saving: on = Light, off = the profile the owner had before
+     *  (Device Care keeps it in global sem_low_heat_mode, 1 = Light; the system watches that setting).
+     *  sbmods_perf_prev holds the owner's profile while ours is in force, so a chosen Light profile is not reset to Standard. */
     private static void perfProfile(Context ctx, boolean light) {
-        String want = light ? "1" : "0";
+        String want;
+        if (light) {
+            String prev = Global.gstr(ctx, "sbmods_perf_prev");
+            if (prev == null || !prev.matches("[0-9]")) {
+                String cur = Global.gstr(ctx, "sem_low_heat_mode");
+                Global.gput(ctx, "sbmods_perf_prev", cur != null && cur.matches("[0-9]") ? cur : "0");
+            }
+            want = "1";
+        } else {
+            String prev = Global.gstr(ctx, "sbmods_perf_prev");
+            want = prev != null && prev.matches("[0-9]") ? prev : "0";
+            Global.gput(ctx, "sbmods_perf_prev", "none");
+        }
         try { Global.gset(ctx, "sem_low_heat_mode", want); Log.i("performance profile -> " + (light ? "Light" : "Standard")); }
         catch (Throwable t) { Log.w("performance profile: " + t); }
         // Device Care restores its own profile ~3 s after power saving changes: set ours again once it is done
