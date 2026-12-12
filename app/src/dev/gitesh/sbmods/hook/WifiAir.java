@@ -29,6 +29,7 @@ import java.util.Map;
 /**
  * "Airplane mode on Wi-Fi": on a chosen Wi-Fi, switch Wi-Fi calling on, wait the chosen time, and once calls are registered over
  * Wi-Fi, turn airplane mode on (Wi-Fi stays on, so calls and SMS keep working over Wi-Fi). Wi-Fi gone = airplane mode off at once.
+ * Location goes off with our airplane mode and back on with it (see loc()).
  * Only events (network callback, IMS registration callback, setting observers) and one-off alarms for its waits: no polling. When Wi-Fi
  * calling fails it tries again RETRY_MS later (at most MAX_RETRIES per connection) on a non-wakeup alarm: no wake-up of its own.
  * Global keys: sbmods_wa (on), sbmods_wa_ssids (URL-encoded, comma separated), sbmods_wa_wait (s); ours: sbmods_wa_set, sbmods_wa_status.
@@ -37,6 +38,7 @@ final class WifiAir {
     private WifiAir() {}
 
     private static final String ON = "sbmods_wa", SSIDS = "sbmods_wa_ssids", WAIT = "sbmods_wa_wait", SET = "sbmods_wa_set", STATUS = "sbmods_wa_status";
+    private static final String LOC = "sbmods_wa_loc";   // 1 = location was on and we switched it off with our airplane mode
     private static final long SETTLE_MS = 10_000L;      // registered over Wi-Fi -> airplane mode within 30 s
     private static final long LOST_MS = 5_000L;         // a Wi-Fi blip shorter than this does not end airplane mode
     private static final long REREG_MS = 60_000L;       // airplane on but calls not back on Wi-Fi by then: airplane off
@@ -69,6 +71,7 @@ final class WifiAir {
      *  reboot or soft reboot never leaves the phone without its mobile network. The normal flow turns it on again later. */
     static void rescue(Context c) {
         try {
+            loc(c, false);
             if (Global.gint(c, SET, 0) != 1) return;
             Global.gput(c, SET, "0");
             if (Global.gint(c, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) { setApm(c, false); Log.i("wifi-air: start: airplane mode we had turned on is off again"); }
@@ -79,7 +82,7 @@ final class WifiAir {
         try {
             if (Global.gint(ctx, SET, 0) != 1) return;
             Global.gput(ctx, SET, "0");
-            if (Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) setApm(ctx, false);
+            if (Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0) == 1) setApm(ctx, false); else loc(ctx, false);
             Log.i("wifi-air: phone shutting down - airplane mode off");
         } catch (Throwable t) { Log.w("wifi-air shutdown: " + t); }
     }
@@ -221,7 +224,7 @@ final class WifiAir {
             int apm = Global.gint(ctx, Settings.Global.AIRPLANE_MODE_ON, 0);
             if (apm == expectApm) { expectApm = -1; return; }
             // the owner changed it: airplane off while ours = stop for this Wi-Fi; airplane on = theirs, we leave it alone
-            if (apm == 0 && Global.gint(ctx, SET, 0) == 1) { Global.gput(ctx, SET, "0"); paused = wifi != null; byHand = true; cancel(tRetry); Log.i("wifi-air: airplane mode turned off by hand - waiting for the next Wi-Fi connection"); }
+            if (apm == 0 && Global.gint(ctx, SET, 0) == 1) { Global.gput(ctx, SET, "0"); loc(ctx, false); paused = wifi != null; byHand = true; cancel(tRetry); Log.i("wifi-air: airplane mode turned off by hand - waiting for the next Wi-Fi connection"); }
         } else if (ON.equals(k) && on()) {
             hookUp();
             paused = false; byHand = false; retries = 0;   // switching it on is a fresh start
@@ -276,7 +279,7 @@ final class WifiAir {
             return;
         }
         if (ours) {
-            if (!apm) { Global.gput(ctx, SET, "0"); return; }   // (the observer handles a change by hand)
+            if (!apm) { Global.gput(ctx, SET, "0"); loc(ctx, false); return; }   // (the observer handles a change by hand)
             cancel(tWfcFail);
             if (callsOnWifi()) { cancel(tRereg); retries = 0; status("Airplane mode on, calls and SMS over Wi-Fi (" + ssid + ")"); }
             else { status("Airplane mode on, Wi-Fi calling reconnecting"); if (!tRereg.set) arm(tRereg, REREG_MS); }
@@ -455,6 +458,22 @@ final class WifiAir {
         } catch (Throwable t) {
             expectApm = -1; Log.w("wifi-air airplane " + on + ": " + t);
             if (c == ctx) alert("Couldn't switch airplane mode " + (on ? "on" : "off") + " (" + t.getClass().getSimpleName() + ").");
+            return;
         }
+        loc(c, on);
+    }
+
+    /** Location follows our airplane mode (no GPS / Google location wake-ups at home): off with it, only if it was on; back on when
+     *  our airplane mode ends, only if we switched it off (the owner turning it on meanwhile is kept). Event-driven, no polling. */
+    private static void loc(Context c, boolean apmOn) {
+        try {
+            android.location.LocationManager lm = c.getSystemService(android.location.LocationManager.class);
+            if (apmOn ? !lm.isLocationEnabled() : Global.gint(c, LOC, 0) != 1) return;
+            Global.gput(c, LOC, apmOn ? "1" : "0");
+            if (lm.isLocationEnabled() == !apmOn) return;
+            lm.getClass().getMethod("setLocationEnabledForUser", boolean.class, android.os.UserHandle.class)
+                    .invoke(lm, !apmOn, android.os.Process.myUserHandle());
+            Log.i("wifi-air: location " + (apmOn ? "off with airplane mode" : "back on"));
+        } catch (Throwable t) { Log.w("wifi-air location: " + t); }
     }
 }
