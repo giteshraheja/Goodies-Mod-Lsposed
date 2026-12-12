@@ -268,6 +268,7 @@ public final class Controller {
         Smart.apply(ctx, prefs, cfg.smartOn);
         ScreenSaver.start(ctx, main);
         WifiAir.start(ctx);
+        NrGuard.start(ctx);
         Log.i("initialised v" + VERSION + ", clockId=" + Integer.toHexString(clockId));
     }
 
