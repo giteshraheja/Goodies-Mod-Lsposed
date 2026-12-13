@@ -183,6 +183,7 @@ public final class Entry implements IXposedHookLoadPackage {
                     });
             } catch (Throwable t) { Log.w("icon viewmodel hook failed: " + t); Log.miss("NotificationIconContainerStatusBarViewModel", "the number of notification icons"); }
             NotifExpand.install(lp.classLoader);
+            NotifIconMask.install(lp.classLoader);
             Log.i("loaded in " + lp.processName);
         } catch (Throwable t) {
             Log.w("init failed: " + t);
