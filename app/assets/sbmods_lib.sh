@@ -60,7 +60,8 @@ dz_restore() { [ -f $B/sbmods_dz.orig ] || return 0
 dz_apply() {
   case "$1" in
     1) _v="inactive_to=600000,idle_after_inactive_to=600000,sensing_to=60000,locating_to=30000,motion_inactive_to=300000";;
-    2) _v="inactive_to=180000,idle_after_inactive_to=180000,sensing_to=30000,locating_to=0,motion_inactive_to=180000";;
+    # idle_to: first deep-doze maintenance window after 4 h instead of 1 h (then 6 h): one window in a night instead of three
+    2) _v="inactive_to=180000,idle_after_inactive_to=180000,sensing_to=30000,locating_to=0,motion_inactive_to=180000,idle_to=14400000";;
     *) if [ -f $B/sbmods_dz.orig ]; then dz_restore
        else case "$(settings get global sbmods_sleep)" in 1|2) settings delete global device_idle_constants >/dev/null 2>&1;; esac; fi   # (the saved value got lost: nothing of ours stays)
        return 0;;

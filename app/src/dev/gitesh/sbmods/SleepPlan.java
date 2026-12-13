@@ -61,6 +61,6 @@ public final class SleepPlan {
 
     /** Plain words for the level now in force. */
     public static String describe(int level) {
-        return level == 1 ? "Sooner: deep sleep after about 10 minutes" : level == 2 ? "Soonest: deep sleep after about 3 minutes" : "Samsung's own timing (about 35 minutes)";
+        return level == 1 ? "Sooner: deep sleep after about 10 minutes" : level == 2 ? "Soonest: deep sleep after about 3 minutes, background check-ins every 4 hours" : "Samsung's own timing (about 35 minutes)";
     }
 }
