@@ -41,6 +41,16 @@ final class Jobs {
         }
     }
 
+    /** Same, without the helper fallback (for jobs the helper script doesn't know: nothing is left waiting in sbmods_cmd). */
+    static void sendOnly(Context c, String cmd) {
+        try {
+            c.sendBroadcast(new Intent(Config.ACTION_JOB)
+                    .setComponent(new ComponentName(Config.PKG, Config.PKG + ".JobReceiver"))
+                    .putExtra(Config.EXTRA_JOB, cmd)
+                    .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
+        } catch (Throwable t) { Log.w("job " + cmd + ": " + t); }
+    }
+
     private static void old(Context c, String cmd) { Global.gput(c, "sbmods_cmd", cmd); }
 
     /** True while a request is waiting in the helper script's inbox (only ever the case after a fallback). */

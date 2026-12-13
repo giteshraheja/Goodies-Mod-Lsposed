@@ -188,8 +188,13 @@ final class WifiAir {
         return true;
     }
 
+    /** ADB over TCP comes back on by itself after Wi-Fi reconnects (setter unknown, 2026-12-13): its mDNS ad holds a Wi-Fi multicast
+     *  lock, so LAN multicast wakes the phone and the beacon skip (DTIM) drops to 1. Two one-off checks per connection, no alarm. */
+    private static final Runnable adbOff = () -> Jobs.sendOnly(ctx, "adboff");
+
     private static void wifiUp(Network n, String s) {
         boolean fresh = ssid == null || (s != null && !s.equals(ssid));   // same Wi-Fi back after a blip: keep the wait already done
+        if (!n.equals(wifi)) { h.removeCallbacks(adbOff); h.postDelayed(adbOff, 20_000L); h.postDelayed(adbOff, 90_000L); }
         wifi = n;
         if (s != null) ssid = s;
         cancel(tLost);

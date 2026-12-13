@@ -19,6 +19,7 @@
 #     chargelimit:<n>             n = 80, 85, 90, 95 or 100; answer in sbmods_result, sbmods_health refreshed
 #     gfxcheck                    the Wi-Fi calling check after a switch to Vulkan (the app's alarm asks for it at ~60 s and ~5 min)
 #     boot                        after a restart of the phone, when the helper could not be started: show the real renderer, bring "keep Vulkan" back
+#     adboff                      ADB over TCP back off if something turned it on (its mDNS ad holds a Wi-Fi multicast lock); answer in sbmods_adboff only when it acted
 #
 # The answers have exactly the same form as the helper's. This script never writes sbmods_cmd (that is the helper's inbox),
 # so the two never answer the same request. It prints only "ALARM <seconds>" lines for the app (0 = no check pending).
@@ -141,6 +142,13 @@ case "$cmd" in
     sp sbmods_hz_max $n
     if [ "$n" = "0" ]; then sp sbmods_result "Screen speed is not capped"; else sp sbmods_result "Top screen speed is now $n"; fi;;
   gfxcheck) gfxcheck;;
+  adboff)   # USB debugging itself stays as it is; only the TCP port goes
+    p=$(getprop service.adb.tcp.port)
+    case "$p" in ''|-1|0|*[!0-9]*) ;; *)
+      setprop service.adb.tcp.port -1; stop adbd
+      [ "$(settings get global adb_enabled)" = "1" ] && start adbd
+      sp sbmods_adboff "$(date +%m-%d_%H:%M:%S) port $p off";;
+    esac;;
   boot)
     # show the renderer that is really active (the property is gone after a restart), writing only when the stored setting differs
     case "$(getprop debug.hwui.renderer)" in skiavk) g=vulkan;; *) g=opengl;; esac
