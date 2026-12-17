@@ -62,7 +62,7 @@ public class PetService extends NotificationListenerService implements SharedPre
             registerReceiver(screen, f);
             screenRegistered = true;
         }
-        BoardWidget.update(this);
+        BoardWidget.update(this); StatusMark.push(this);
     }
 
     @Override public void onListenerDisconnected() {
@@ -120,7 +120,7 @@ public class PetService extends NotificationListenerService implements SharedPre
             workStep.remove(e.sid);
             Chip.working(this, e, start, null);
             if (ov != null) ov.working(e, true);
-            BoardWidget.update(this);
+            BoardWidget.update(this); StatusMark.push(this);
             return;
         }
         workEv.remove(e.sid);
@@ -151,7 +151,7 @@ public class PetService extends NotificationListenerService implements SharedPre
         boolean loud = !quiet && !small && !gentle && !Prefs.quietNow(this);
         if (loud && !meeting && Voice.on(this)) Voice.announce(this, e);
         if (!quiet && e.needsYou()) Attention.watch(this, e);
-        BoardWidget.update(this);
+        BoardWidget.update(this); StatusMark.push(this);
         if (Ev.DONE.equals(e.state)) gainXp(dex);
     }
 
@@ -203,7 +203,7 @@ public class PetService extends NotificationListenerService implements SharedPre
         if (start == null || w == null || text == null) return;
         workStep.put(sid, text);
         Chip.working(this, w, start, text);
-        BoardWidget.update(this);
+        BoardWidget.update(this); StatusMark.push(this);
     }
 
     /** For the widget: {event, start ms, current step}. */

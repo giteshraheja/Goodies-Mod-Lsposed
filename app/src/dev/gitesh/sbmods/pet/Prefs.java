@@ -10,7 +10,7 @@ final class Prefs {
         SIDE = "side", YF = "yf", TUCKED = "tucked", QUIET = "quiet", LANDSCAPE_HIDE = "land_hide",
         SRC = "src_", REV = "sprite_rev", BOLT = "bolt", HAPTIC = "haptic",
         TIMER = "timer", CRY = "cry", EVOLVE = "evolve", XP = "xp", QH = "qh", QH_FROM = "qh_from", QH_TO = "qh_to", CC_OPEN = "cc_open", SMART = "smart", LONG_SEC = "long_sec",
-        TEAM = "team", MEETING = "meeting", INSIST = "insist", VOICE = "voice", VOICE_ANSWER = "voice_answer"; // + cc/chat/code/duet/other
+        TEAM = "team", MEETING = "meeting", INSIST = "insist", VOICE = "voice", VOICE_ANSWER = "voice_answer", MARK = "status_mark"; // + cc/chat/code/duet/other
 
     static SharedPreferences get(Context c) { return c.getSharedPreferences("pet", Context.MODE_PRIVATE); }
 

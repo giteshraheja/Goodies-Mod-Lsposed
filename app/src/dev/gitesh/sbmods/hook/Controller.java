@@ -850,8 +850,11 @@ public final class Controller {
 
     private CharSequence customClockText() {
         Config c = cfg;
-        if (c.clockMode == Config.CLOCK_STOCK) return null;
-        return ClockFormat.format(c, DateFormat.is24HourFormat(ctx), new Date(), Locale.getDefault());
+        CharSequence base = c.clockMode == Config.CLOCK_STOCK ? null : ClockFormat.format(c, DateFormat.is24HourFormat(ctx), new Date(), Locale.getDefault());
+        CharSequence mark = ClaudeMark.text();   // Claude's state rides on the clock (custom or Samsung's own text)
+        if (mark == null) return base;
+        if (base == null) base = stockText != null ? stockText : "";
+        return new android.text.SpannableStringBuilder(base).append(mark);
     }
 
     /** Samsung sets its text -> we remember it and, if custom clock is on, swap in ours. */
@@ -1144,6 +1147,7 @@ public final class Controller {
         f.addAction(Config.ACTION_RESTART);
         f.addAction(Config.ACTION_TIP);
         f.addAction(Config.ACTION_TOAST);
+        f.addAction(Config.ACTION_CLAUDE);
         // Only apps holding our signature permission (= the settings app) can send these.
         ctx.registerReceiver(controlReceiver, f, Config.PERM, main, Context.RECEIVER_EXPORTED);
     }
@@ -1171,6 +1175,9 @@ public final class Controller {
                     main.post(shiftTick);
                     startPolling();
                     restartClockTick();
+                } else if (Config.ACTION_CLAUDE.equals(a)) {
+                    ClaudeMark.set(i.getStringExtra("state"), i.getLongExtra("since", 0));
+                    if (!disabled) refreshClock();
                 } else if (Config.ACTION_TOAST.equals(a)) {   // "3, 2, 1" before the assistant drives the screen (status bar toasts are never blocked)
                     String t = i.getStringExtra("t");
                     int n = Math.max(0, Math.min(5, i.getIntExtra("count", 0)));

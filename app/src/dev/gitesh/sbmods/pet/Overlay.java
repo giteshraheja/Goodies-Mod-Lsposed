@@ -526,7 +526,7 @@ final class Overlay {
         boolean asking = false;
         for (Ev x : unread.values()) if (x.needsYou()) asking = true;
         if (nudged && !asking) unNudge();
-        BoardWidget.update(ctx);
+        BoardWidget.update(ctx); StatusMark.push(ctx);
         if (shown != null && shown.sid.equals(e.sid)) hideBubble();
         if (unread.isEmpty() && fainted) setFaint(false);
         refreshBadge();

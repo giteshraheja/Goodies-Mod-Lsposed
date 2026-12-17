@@ -26,6 +26,8 @@ public final class Config {
     public static final String ACTION_RESTART = PKG + ".RESTART";
     public static final String ACTION_TIP = PKG + ".SHOW_TIP";
     public static final String ACTION_TOAST = PKG + ".TOAST";
+    /** Claude pet -> status bar: Claude's state next to the clock (extras: state need/error/limit/done/work/"", since ms). */
+    public static final String ACTION_CLAUDE = PKG + ".CLAUDE";
     /** One-off root jobs, sent by the status bar / launcher part to the app's JobReceiver (extra EXTRA_JOB = the request, e.g. "ramclean"). */
     public static final String ACTION_JOB = PKG + ".JOB";
     /** The app's own second step (and its alarm) for a job it has taken. */
