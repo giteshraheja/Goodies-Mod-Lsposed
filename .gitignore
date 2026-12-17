@@ -24,3 +24,6 @@ pass.txt
 local.properties
 .idea/
 *.log
+
+# Claude pet: Pokémon sprites + cries are downloaded by scripts/pet-assets.sh (not ours to publish)
+app/assets/pet/

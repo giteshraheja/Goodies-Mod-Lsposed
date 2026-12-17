@@ -1,0 +1,214 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Claude Code hook -> Glance pet. Usage: glance-hook stop|fail|notify|prompt|ask   (reads hook JSON on stdin)
+#                                     glance-hook install|uninstall     (edits ~/.claude/settings.json)
+#                                     glance-hook test [text]
+CMP=dev.gitesh.sbmods/.pet.EventReceiver
+SETTINGS=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
+ANS=/data/data/dev.gitesh.sbmods/files/ans
+MARK=${TMPDIR:-/data/data/com.termux/files/usr/tmp}/pokepet-asking
+
+j() { jq -r "$1" <<<"$in" 2>/dev/null; }
+sid() { j '.session_id // empty' | tr -cd 'A-Za-z0-9_-' | head -c 40; }
+proj() { basename "$(j '.cwd // empty')"; }
+
+# Logged-in account (label only, from ~/.claude.json; no tokens), cached by file time.
+acct() {
+  local f=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json c=${TMPDIR:-/tmp}/pokepet-acct
+  [ -f "$f" ] || f=$HOME/.claude.json
+  if [ ! -s "$c" ] || [ "$f" -nt "$c" ]; then
+    jq -r '.oauthAccount | (.organizationName // .displayName // .emailAddress // "default")' "$f" 2>/dev/null | tr -cd 'A-Za-z0-9 ._@-' | head -c 40 > "$c"
+  fi
+  cat "$c" 2>/dev/null
+}
+
+send() { # state text title [ask-id] [extra am args...]
+  local st=$1 b64 title ask="" s
+  b64=$(printf '%s' "$2" | head -c 24000 | base64 -w0)
+  title=$(printf '%s' "$3" | tr -cd 'A-Za-z0-9._-' | head -c 40)
+  [ -n "$4" ] && ask="--es ask $4"
+  if [ $# -ge 4 ]; then shift 4; else shift $#; fi
+  s=$(sid)
+  local a; a=$(acct | base64 -w0)
+  (
+    su -c "am broadcast -n $CMP -a dev.gitesh.sbmods.pet.EVENT --es state $st --es src cc --es sid '${s:-cc}' --es b64 '$b64' --es title '${title:-cc}' --es acct64 '$a' $ask $*" \
+      || am broadcast -n "$CMP" -a dev.gitesh.sbmods.pet.EVENT --es state "$st" --es src cc --es sid "${s:-cc}" --es b64 "$b64" --es title "${title:-cc}" --es acct64 "$a" $ask "$@"
+  ) </dev/null >/dev/null 2>&1 &
+}
+
+# Root shell snippet: true when the screen is on and Termux or a Claude app is in front (user can answer there).
+LOOKING='dumpsys power | grep -q "mWakefulness=Awake" && dumpsys activity activities | grep -m1 "ResumedActivity" | grep -qE "com.termux/|com.anthropic.claude/|com.anthropic.aibo/"'
+ASK_WAIT=${POKEPET_ASK_WAIT:-590}
+
+last_text() { # transcript fallback when the hook input has no last_assistant_message
+  [ -f "$1" ] || return
+  tail -n 80 "$1" | jq -rs '[.[] | select(.type=="assistant") | .message.content[]? | select(.type=="text") | .text] | last // empty' 2>/dev/null
+}
+
+case "$1" in
+  stop)
+    in=$(cat)
+    [ "$(j '.stop_hook_active // false')" = true ] && exit 0
+    txt=$(j '.last_assistant_message // empty')
+    [ -z "$txt" ] && txt=$(last_text "$(j '.transcript_path // empty')")
+    st=done
+    grep -qiE "usage limit|rate limit|limit reached|limit will reset|out of (usage|credits)" <<<"${txt:0:400}" && st=limit
+    chg=""; T=${TMPDIR:-/tmp}; s=$(sid)
+    if [[ -n $s && -f $T/pokepet-lines-$s ]]; then
+      read -r a1 r1 < "$T/pokepet-lines-$s"; a0=0; r0=0; [[ -f $T/pokepet-lines0-$s ]] && read -r a0 r0 < "$T/pokepet-lines0-$s"
+      nf=0; [[ -s $T/pokepet-files-$s ]] && nf=$(grep -c . "$T/pokepet-files-$s")
+      da=$(( a1 - a0 )); dr=$(( r1 - r0 ))
+      if (( nf > 0 || da > 0 || dr > 0 )); then
+        (( nf > 0 )) && chg="$nf file$( (( nf > 1 )) && echo s) · "
+        chg+="+$da −$dr"
+      fi
+    fi
+    send "$st" "$txt" "$(proj)" "" ${chg:+--es chg64 $(printf '%s' "$chg" | base64 -w0)} ;;
+  fail) # StopFailure: the turn ended with an API error
+    in=$(cat)
+    txt=$(j '[.error, .error_type, .message, .reason, .last_assistant_message] | map(select(. != null) | tostring) | join(": ")')
+    st=error
+    grep -qiE "rate.?limit|usage limit|quota|overloaded|429|limit" <<<"$txt" && st=limit
+    send "$st" "${txt:-Claude stopped with an error}" "$(proj)" ;;
+  notify)
+    in=$(cat)
+    case "$(j '.notification_type // empty')" in
+      idle_prompt) exit 0 ;;                                                # the Stop hook already reacted
+      permission_prompt|worker_permission_prompt)
+        [ -n "$(find "$MARK" -mmin -11 2>/dev/null)" ] && exit 0           # the phone is already asking Yes/No
+        st=input ;;
+      elicitation*|agent_needs_input|"") st=input ;;                        # Claude waits for you
+      *) st=done ;;                                                         # push messages, agent_completed, ...
+    esac
+    send "$st" "$(j '.message // "Claude needs you"')" "$(proj)" ;;
+  prompt)
+    in=$(cat)
+    T=${TMPDIR:-/tmp}; s=$(sid)
+    if [[ -n $s ]]; then
+      [[ -f $T/pokepet-lines-$s ]] && cp "$T/pokepet-lines-$s" "$T/pokepet-lines0-$s" || printf '0 0' > "$T/pokepet-lines0-$s"
+      : > "$T/pokepet-files-$s"
+    fi
+    send working "" "$(proj)" ;;
+  step) # PreToolUse: what Claude is doing now (bash builtins; tells Glance pet at most every 10 s)
+    IFS= read -r -d '' in
+    T=${TMPDIR:-/tmp}; s=""; r='"session_id":[[:space:]]*"([A-Za-z0-9_-]+)"'; [[ $in =~ $r ]] && s=${BASH_REMATCH[1]}
+    tool=""; r='"tool_name":[[:space:]]*"([^"]+)"'; [[ $in =~ $r ]] && tool=${BASH_REMATCH[1]}
+    fp=""; r='"file_path":[[:space:]]*"([^"]+)"'; [[ $in =~ $r ]] && fp=${BASH_REMATCH[1]}
+    ds=""; r='"description":[[:space:]]*"([^"]{1,80})'; [[ $in =~ $r ]] && ds=${BASH_REMATCH[1]}
+    case $tool in
+      Edit|MultiEdit|Write|NotebookEdit)
+        what="Editing ${fp##*/}"
+        if [[ -n $s && -n $fp ]]; then
+          list=""; [[ -f $T/pokepet-files-$s ]] && list=$(<"$T/pokepet-files-$s")
+          [[ $'\n'$list$'\n' == *$'\n'$fp$'\n'* ]] || printf '%s\n' "$fp" >> "$T/pokepet-files-$s"
+        fi ;;
+      Read) what="Reading ${fp##*/}" ;;
+      Bash) r='"command":[[:space:]]*"([^"]{1,60})'; c=""; [[ $in =~ $r ]] && c=${BASH_REMATCH[1]}; what="Running: ${ds:-$c}" ;;
+      Grep|Glob) r='"pattern":[[:space:]]*"([^"]{1,40})'; p=""; [[ $in =~ $r ]] && p=${BASH_REMATCH[1]}; what="Searching $p" ;;
+      WebSearch|WebFetch) what="Searching the web" ;;
+      Agent|Task) what="Sub-agent: ${ds:-working}" ;;
+      *) what="${tool:-Working}" ;;
+    esac
+    now=$EPOCHSECONDS; last=0; [[ -n $s && -f $T/pokepet-step-$s ]] && IFS= read -r last < "$T/pokepet-step-$s"
+    (( now - last < 10 )) && exit 0
+    [[ -n $s ]] && printf '%s' "$now" > "$T/pokepet-step-$s"
+    b=$(printf '%s' "$what" | base64 -w0)
+    (su -c "am broadcast -n $CMP -a dev.gitesh.sbmods.pet.EVENT --es state step --es src cc --es sid 'cc:${s:-cc}' --es b64 '$b'" </dev/null >/dev/null 2>&1 &)
+    exit 0 ;;
+  ask) # PermissionRequest: Yes / No / Always on the phone while you are away from the terminal
+    in=$(cat)
+    command -v su >/dev/null || exit 0
+    su -c "$LOOKING" 2>/dev/null && exit 0          # you are looking: normal dialog
+    tool=$(j '.tool_name // "a tool"')
+    id="cc$(date +%s)$RANDOM"
+    extra=""; q=""
+    if [ "$tool" = AskUserQuestion ]; then
+      # one single-choice question: its options become buttons on the phone; anything else stays in the terminal
+      [ "$(j '.tool_input.questions | length')" = 1 ] || exit 0
+      [ "$(j '.tool_input.questions[0].multiSelect // false')" = true ] && exit 0
+      q=$(j '.tool_input.questions[0].question')
+      opts=$(j '[.tool_input.questions[0].options[].label] | join("\u001f")')
+      [ -n "$opts" ] || exit 0
+      detail=$q; sugg="[]"
+      extra="--es opts64 $(printf '%s' "$opts" | base64 -w0)"
+    else
+      detail=$(j '.tool_input | (.command // .file_path // .url // .pattern // .description // (tostring)) | tostring' | tr '\n' ' ' | head -c 300)
+      sugg=$(jq -c '.permission_suggestions // []' <<<"$in" 2>/dev/null)
+      [ -n "$sugg" ] && [ "$sugg" != "[]" ] && extra="--ez always true"
+      detail="$tool: $detail"
+    fi
+    touch "$MARK"
+    send input "$detail" "$(proj)" "$id" $extra
+    F=$ANS/$id
+    ans=$(su -c "find /data/data/dev.gitesh.sbmods/files/ans -type f -mmin +15 -delete 2>/dev/null; i=0; while [ \$i -lt $ASK_WAIT ]; do
+        if [ -f $F ]; then cat $F; rm -f $F; exit 0; fi
+        if [ \$((i % 2)) = 1 ] && { $LOOKING; }; then echo looking; exit 0; fi
+        sleep 1; i=\$((i+1)); done; echo timeout" 2>/dev/null)
+    rm -f "$MARK"
+    printf '%s %s %s -> %s\n' "$(date +%T)" "$id" "$tool" "${ans%%$'\n'*}" >> "${TMPDIR:-/tmp}/pokepet-ask.log"
+    msg=""; case "$ans" in deny*$'\n'*|pick*$'\n'*) msg=${ans#*$'\n'}; ans=${ans%%$'\n'*} ;; esac
+    case "$ans" in
+      pick)   jq -cn --argjson ti "$(jq -c '.tool_input' <<<"$in")" --arg q "$q" --arg a "$msg" \
+                '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"allow",updatedInput:($ti + {answers:{($q):$a}})}}}' ;;
+      allow)  printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n' ;;
+      always) jq -cn --argjson s "${sugg:-[]}" '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"allow",updatedPermissions:$s}}}' ;;
+      deny)   jq -cn --arg m "${msg:+The user replied from the phone instead of allowing: $msg}" \
+                '{hookSpecificOutput:{hookEventName:"PermissionRequest",decision:{behavior:"deny",message:(if $m == "" then "Denied from the phone (PokePet)." else $m end)}}}' ;;
+      *)      send cancel "" "" "$id" ;;          # terminal / looking / timeout: normal dialog
+    esac ;;
+  status) # statusLine: runs on every screen refresh, so bash builtins only; Glance pet hears only changes
+    IFS= read -r -d '' in
+    h5=-1; d7=-1; r5=0; r7=0
+    re5='"five_hour"[^}]*"used_percentage":[[:space:]]*([0-9]+)'; [[ $in =~ $re5 ]] && h5=${BASH_REMATCH[1]}
+    re7='"seven_day"[^}]*"used_percentage":[[:space:]]*([0-9]+)'; [[ $in =~ $re7 ]] && d7=${BASH_REMATCH[1]}
+    rr5='"five_hour"[^}]*"resets_at":[[:space:]]*([0-9]+)'; [[ $in =~ $rr5 ]] && r5=${BASH_REMATCH[1]}
+    rr7='"seven_day"[^}]*"resets_at":[[:space:]]*([0-9]+)'; [[ $in =~ $rr7 ]] && r7=${BASH_REMATCH[1]}
+    cx=-1; rcx='"used_percentage":[[:space:]]*([0-9]+),[[:space:]]*"remaining_percentage"'; [[ $in =~ $rcx ]] && cx=${BASH_REMATCH[1]}
+    sd=""; rsd='"session_id":[[:space:]]*"([A-Za-z0-9_-]+)"'; [[ $in =~ $rsd ]] && sd=${BASH_REMATCH[1]}
+    la=0; lr=0; rla='"total_lines_added":[[:space:]]*([0-9]+)'; rlr='"total_lines_removed":[[:space:]]*([0-9]+)'
+    [[ $in =~ $rla ]] && la=${BASH_REMATCH[1]}; [[ $in =~ $rlr ]] && lr=${BASH_REMATCH[1]}
+    T=${TMPDIR:-/tmp}
+    if [[ -n $sd ]]; then
+      lk="$la $lr"; ol=""; [[ -f $T/pokepet-lines-$sd ]] && IFS= read -r ol < "$T/pokepet-lines-$sd"
+      [[ $lk == "$ol" ]] || printf '%s' "$lk" > "$T/pokepet-lines-$sd"
+      if (( cx >= 85 )) && [[ ! -f $T/pokepet-ctx-$sd ]]; then   # once per session: context nearly full
+        : > "$T/pokepet-ctx-$sd"
+        (su -c "am broadcast -n $CMP -a dev.gitesh.sbmods.pet.EVENT --es state ctx --es src cc --es sid 'cc:$sd' --ei ctx $cx" </dev/null >/dev/null 2>&1 &)
+      fi
+    fi
+    line="⚡"; (( h5 >= 0 )) && line+=" 5h ${h5}%"; (( d7 >= 0 )) && line+=" · wk ${d7}%"; (( cx >= 0 )) && line+=" · ctx ${cx}%"
+    [[ $line == "⚡" ]] && line="⚡ Glance pet"
+    printf '%s\n' "$line"
+    (( h5 < 0 )) && exit 0
+    f=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json; [[ -f $f ]] || f=$HOME/.claude.json
+    [[ -s $T/pokepet-acct && ! $f -nt $T/pokepet-acct ]] || acct >/dev/null
+    a=""; [[ -s $T/pokepet-acct ]] && IFS= read -r a < "$T/pokepet-acct"
+    key="$a|$h5|$d7|$(( cx / 5 ))"; old=""; [[ -f $T/pokepet-usage ]] && IFS= read -r old < "$T/pokepet-usage"
+    [[ $key == "$old" ]] && exit 0
+    printf '%s' "$key" > "$T/pokepet-usage"
+    (su -c "am broadcast -n $CMP -a dev.gitesh.sbmods.pet.EVENT --es state usage --es src cc --es acct64 '$(printf '%s' "$a" | base64 -w0)' --ei h5 $h5 --ei d7 $d7 --el r5 $r5 --el r7 $r7 --ei ctx $cx" </dev/null >/dev/null 2>&1 &)
+    exit 0 ;;
+  test)
+    in='{}'
+    send done "${2:-Pika! This is a test reply from Claude Code.}" test ;;
+  install|uninstall)
+    SELF=$(readlink -f "$0")
+    [ -f "$SETTINGS" ] || echo '{}' > "$SETTINGS"
+    cp "$SETTINGS" "$SETTINGS.pokepet.bak"
+    tmp=$(mktemp)
+    jq --arg h "$SELF" --arg mode "$1" '
+      def strip: map(.hooks |= map(select((.command // "") | (contains("glance-hook") or contains("pokepet-hook")) | not))) | map(select(.hooks | length > 0));
+      def add($ev; $arg; $t): .hooks[$ev] = (((.hooks[$ev] // []) | strip) + [{"hooks": [{"type": "command", "command": ($h + " " + $arg), "timeout": $t}]}]);
+      if $mode == "install" then add("Stop"; "stop"; 5) | add("StopFailure"; "fail"; 5) | add("Notification"; "notify"; 5)
+        | add("UserPromptSubmit"; "prompt"; 5) | add("PermissionRequest"; "ask"; 600) | add("PreToolUse"; "step"; 5)
+        | (if (.statusLine // null) == null or ((.statusLine.command // "") | (contains("glance-hook") or contains("pokepet-hook")))
+           then .statusLine = {"type": "command", "command": ($h + " status"), "padding": 0} else . end)
+      elif ((.statusLine.command // "") | (contains("glance-hook") or contains("pokepet-hook"))) and $mode == "uninstall" and (.hooks | not) then del(.statusLine)
+      elif .hooks then .hooks |= (with_entries(.value |= strip) | with_entries(select(.value | length > 0))) | (if .hooks == {} then del(.hooks) else . end)
+      else . end
+      | if $mode == "uninstall" and ((.statusLine.command // "") | (contains("glance-hook") or contains("pokepet-hook"))) then del(.statusLine) else . end
+    ' "$SETTINGS" > "$tmp" && jq -e . "$tmp" >/dev/null && cat "$tmp" > "$SETTINGS"
+    rm -f "$tmp"
+    jq -c '[(.hooks // {} | keys[]), (if .statusLine then "statusLine" else empty end)]' "$SETTINGS" ;;
+  *) echo "usage: glance-hook stop|fail|notify|prompt|step|ask|status|test|install|uninstall" >&2; exit 2 ;;
+esac
+exit 0

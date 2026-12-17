@@ -1,0 +1,9 @@
+<resources>
+    <string name="pet_call">Call pet</string>
+    <string name="pet_call_long">Bring the pet back</string>
+    <string name="pet_last">Last reply</string>
+    <string name="pet_last_long">Last Claude reply</string>
+    <string name="pet_settings">Claude pet</string>
+    <string name="pet_settings_long">Claude pet settings</string>
+    <string name="pet_widget_desc">Claude sessions: working, done, waiting; plan usage</string>
+</resources>

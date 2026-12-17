@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.gitesh.sbmods"
-    android:versionCode="201"
-    android:versionName="3.79.0">
+    android:versionCode="202"
+    android:versionName="3.80.0">
 
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
 
@@ -15,6 +15,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Only used when "Start the helper when the phone starts" is switched on -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Claude pet: floating pet, Claude reply notifications, status bar text, Yes/No, voice answers, meetings -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- App picker for the "open an app" tap action -->
     <queries>
@@ -29,16 +39,19 @@
         <package android:name="org.lsposed.manager" />
         <package android:name="org.matrix.vector.manager" />
         <package android:name="io.github.lsposed.manager" />
+        <package android:name="com.termux" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.anthropic.aibo" />
     </queries>
 
     <application
-        android:label="PulseBar"
+        android:label="Glance"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
 
         <meta-data android:name="xposedmodule" android:value="true" />
-        <meta-data android:name="xposeddescription" android:value="PulseBar: arrange the status bar items by drag and drop (clock, date, temperature, battery, network speed, back button) and see memory, sleep, heat and speed at a glance in Overview, with one-tap tools to tune them" />
+        <meta-data android:name="xposeddescription" android:value="Glance: arrange the status bar items by drag and drop (clock, date, temperature, battery, network speed, back button) and see memory, sleep, heat and speed at a glance in Overview, with one-tap tools to tune them" />
         <meta-data android:name="xposedminversion" android:value="93" />
         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
 
@@ -54,6 +67,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/pet_shortcuts" />
         </activity>
 
         <!-- One-off root jobs asked for by the status bar / launcher part. Only senders that could already write the old request
@@ -62,6 +76,39 @@
             android:permission="android.permission.WRITE_SECURE_SETTINGS" />
 
         <receiver android:name=".BackupReceiver" android:exported="false" />
+
+        <!-- ===== Claude pet (formerly the PokéPet app) ===== -->
+        <activity android:name=".pet.PetActivity" android:exported="false" android:label="Claude pet"
+            android:launchMode="singleTask" android:configChanges="orientation|screenSize|screenLayout|uiMode" />
+        <activity android:name=".pet.ReplyActivity" android:exported="false" android:label="Claude reply"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity="dev.gitesh.sbmods.reply"
+            android:excludeFromRecents="true" android:launchMode="singleTask" android:windowSoftInputMode="stateHidden" />
+        <activity android:name=".pet.BringBack" android:exported="false" android:label="Call pet"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="dev.gitesh.sbmods.call" android:excludeFromRecents="true" android:noHistory="true" />
+        <!-- exported: the status bar gesture (runs in SystemUI) opens it -->
+        <activity android:name=".pet.LastReply" android:exported="true" android:label="Last Claude reply"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity="dev.gitesh.sbmods.last"
+            android:excludeFromRecents="true" android:noHistory="true" />
+        <service android:name=".pet.PetService" android:exported="true" android:label="Glance Claude pet"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+        <service android:name=".pet.PetTile" android:exported="true" android:label="Claude pet"
+            android:icon="@drawable/pet_ball" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".pet.ListenService" android:exported="false" android:foregroundServiceType="microphone" />
+        <!-- exported: Claude Code hooks in Termux send events here (am broadcast -n) -->
+        <receiver android:name=".pet.EventReceiver" android:exported="true">
+            <intent-filter><action android:name="dev.gitesh.sbmods.pet.EVENT" /></intent-filter>
+        </receiver>
+        <receiver android:name=".pet.Answer" android:exported="false" />
+        <receiver android:name=".pet.Replies" android:exported="false" />
+        <receiver android:name=".pet.BoardWidget" android:exported="false" android:label="Claude sessions">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pet_board_info" />
+        </receiver>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

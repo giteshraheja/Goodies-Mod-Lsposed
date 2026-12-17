@@ -176,23 +176,23 @@ public final class OnboardingActivity extends Activity {
 
     private String titleFor(int id) {
         switch (id) {
-            case ROOT: return "1 · Give PulseBar root";
+            case ROOT: return "1 · Give Glance root";
             case MODULE: return "2 · Turn on the module";
             case RESTORE: return "3 · Bring back a backup";
             case DONE: return "You’re all set";
-            default: return "Welcome to PulseBar";
+            default: return "Welcome to Glance";
         }
     }
 
     private String bodyFor(int id) {
         switch (id) {
-            case ROOT: return "Root lets PulseBar change speed, sleep and the status bar. Open your root manager, find PulseBar and tap Allow.";
-            case MODULE: return "In your module manager (Vector or LSPosed), open Modules, tick PulseBar, then restart the status bar.";
+            case ROOT: return "Root lets Glance change speed, sleep and the status bar. Open your root manager, find Glance and tap Allow.";
+            case MODULE: return "In your module manager (Vector or LSPosed), open Modules, tick Glance, then restart the status bar.";
             case RESTORE: return backups.isEmpty()
                     ? "No backup shows up by itself (after a reinstall the phone hides the old ones from the app). If you have one, tap Pick a file and choose a sbmods-….json file in Downloads. Or skip to start fresh."
                     : "We found backups from before. Pick one to get your settings back, or skip to start fresh.";
-            case DONE: return "PulseBar now saves your settings once a day and keeps the newest 7 backups in Downloads. After a reinstall, this guide can bring them back. You can reopen it from More.";
-            default: return "Setup takes about two minutes. You’ll give PulseBar root, switch it on in your module manager, and optionally bring back old settings.";
+            case DONE: return "Glance now saves your settings once a day and keeps the newest 7 backups in Downloads. After a reinstall, this guide can bring them back. You can reopen it from More.";
+            default: return "Setup takes about two minutes. You’ll give Glance root, switch it on in your module manager, and optionally bring back old settings.";
         }
     }
 

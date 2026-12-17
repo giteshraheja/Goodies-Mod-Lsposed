@@ -718,7 +718,7 @@ public final class SettingsActivity extends Activity {
             case T_GESTURES: buildGestures(); buildNotifs(); buildSnooze(); buildLockPin(); buildCheatSheet(); break;
             case T_BATTERY: buildScreenSpeed(); buildSleep(); buildWifiAir(); buildLimits(); break;
             case T_APPS: buildSmart(); buildGames(); buildGraphics(); buildRules(); buildSpared(); buildPanel(); buildOverviewChips(); buildKeptApps(); break;
-            case T_HELP: buildRightNow(); buildSelfCheck(); buildHelper(); buildFixes(); buildBackup(); buildStartOver(); break;
+            case T_HELP: buildPet(); buildRightNow(); buildSelfCheck(); buildHelper(); buildFixes(); buildBackup(); buildStartOver(); break;
             default: buildLayout(); buildBack(); buildScreenCare(); break;
         }
         fillChips();
@@ -1320,7 +1320,15 @@ public final class SettingsActivity extends Activity {
         divider(); statusRow("Speed limit", (lim ? "On" : "Off") + ". Ends by itself after " + gl("sbmods_limit_min", 15) + " min");
         divider(); statusRow("Tips on the status bar", new String[]{"Never", "Sometimes", "Often"}[Math.max(0, Math.min(2, cfg.tipsMode))]);
         divider(); statusRow("Backup", "Daily, in Downloads (newest " + dev.gitesh.sbmods.Backup.KEEP + " kept)");
-        endGroup("A quick look at what PulseBar is doing by itself. Change any of these on its own tab. The safety guard is always on: errors never reach the status bar, and a crash loop switches the mod off by itself.");
+        endGroup("A quick look at what Glance is doing by itself. Change any of these on its own tab. The safety guard is always on: errors never reach the status bar, and a crash loop switches the mod off by itself.");
+    }
+
+    /** The Claude pet (formerly the PokéPet app): a floating Pokémon that reacts to Claude replies; its own screen. */
+    private void buildPet() {
+        group("pet", "Claude pet", null, true);
+        actionRow("Open the Claude pet", "Pokémon, attention, voice, plan usage, widget and Claude Code hooks", 0xFFFFCB05,
+            v -> startActivity(new android.content.Intent(this, dev.gitesh.sbmods.pet.PetActivity.class)));
+        endGroup("A Pokémon that floats on the screen and reacts when Claude (Claude Code, the Claude app, Duet) is done or needs you: bubble, status bar text, Yes / No, voice. Long-press the Glance icon for Call pet and Last reply.");
     }
 
     /** System tab: what taps do, the root helper and speed limits, the Overview chips, help, and starting over. */
@@ -1884,7 +1892,7 @@ public final class SettingsActivity extends Activity {
     /** One line about where the weather comes from and how fresh it is. */
     private String wxStatusText() {
         Weather.Snap s = liveWx;
-        if (s == null) return "The weather comes from Samsung Weather, through the PulseBar helper (root): Samsung only lets its watch apps read it. "
+        if (s == null) return "The weather comes from Samsung Weather, through the Glance helper (root): Samsung only lets its watch apps read it. "
                 + "If nothing shows, open Samsung Weather once and let it use your location.";
         String when = s.updated > 0 ? DateFormat.getTimeFormat(this).format(new Date(s.updated)) : "";
         if (s.updated > 0 && System.currentTimeMillis() - s.updated > Weather.STALE_MS)
@@ -2666,7 +2674,7 @@ public final class SettingsActivity extends Activity {
         }).start();
     }
 
-    /** Apps the system let ignore deep sleep that PulseBar must never touch (calls, messages, Wi-Fi calling, this app and Termux, Google's push service, the system). */
+    /** Apps the system let ignore deep sleep that Glance must never touch (calls, messages, Wi-Fi calling, this app and Termux, Google's push service, the system). */
     private boolean awakeLocked(String p) {
         return p.equals("com.termux") || p.equals(getPackageName()) || p.startsWith("com.google.android.gms") || p.equals("com.sec.imsservice") || p.equals("com.sec.epdg")
                 || p.equals("com.sec.unifiedwfc") || p.equals("android") || p.startsWith("com.android.") || p.startsWith("com.samsung.android.providers.")
@@ -3061,8 +3069,8 @@ public final class SettingsActivity extends Activity {
                             String r = Helper.undoEverything(this);
                             runOnUiThread(() -> { if (r != null) { prefs.edit().putBoolean("helperAtBoot", false).apply(); Helper.setAtBoot(this, false); helperRunning = false; scFacts = null; scAt = 0; findings = new java.util.ArrayList<>(); refresh(); selfCheck(true); } Toast.makeText(this, r == null ? "That did not work: root was not available" : r.isEmpty() ? "Done" : r, Toast.LENGTH_LONG).show(); });
                         }).start()).show());
-        endGroup(modVersion.isEmpty() ? "PulseBar for the Galaxy S23 Ultra"
-                : "PulseBar  v" + modVersion + "  ·  for the Galaxy S23 Ultra");
+        endGroup(modVersion.isEmpty() ? "Glance for the Galaxy S23 Ultra"
+                : "Glance  v" + modVersion + "  ·  for the Galaxy S23 Ultra");
     }
 
     // ================================================================ preview + comms
@@ -3161,7 +3169,7 @@ public final class SettingsActivity extends Activity {
             if (!gotPong) setStatus("Not running",
                     "The mod isn't running inside the status bar.\n\n"
                             + "• Make sure root and Vector are running (they aren't after a restart without root).\n"
-                            + "• In Vector, switch on PulseBar for “System UI”.\n"
+                            + "• In Vector, switch on Glance for “System UI”.\n"
                             + "• Then restart the status bar.", 2);
         }, 1500);
     }

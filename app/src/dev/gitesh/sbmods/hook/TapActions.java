@@ -152,7 +152,7 @@ final class TapActions {
                 if (r != null && !r.isEmpty()) { toast(ctx, r); return; }
                 if (android.os.SystemClock.uptimeMillis() < until) { h.postDelayed(this, 400); return; }
                 if ("ramclean".equals(Settings.Global.getString(cr, "sbmods_cmd"))) Settings.Global.putString(cr, "sbmods_cmd", "none");   // (went to the helper script:) withdraw it, so it never runs by surprise later
-                toast(ctx, "Couldn\u2019t close apps \u2013 check that PulseBar has root access");
+                toast(ctx, "Couldn\u2019t close apps \u2013 check that Glance has root access");
             }
         }, 1500);
     }
@@ -169,15 +169,15 @@ final class TapActions {
                 String r = Settings.Global.getString(cr, "sbmods_result");
                 if (r != null && !r.isEmpty()) { toast(ctx, r); return; }
                 if (android.os.SystemClock.uptimeMillis() < until) { h.postDelayed(this, 300); return; }
-                toast(ctx, "Couldn’t take a screenshot – check that PulseBar has root access");
+                toast(ctx, "Couldn’t take a screenshot – check that Glance has root access");
             }
         }, 800);
     }
 
     /** Opens an installed app by package name; says so when it isn't there. */
-    /** PokéPet's newest Claude reply (dev.gitesh.pokepet/.LastReply); without PokéPet, the Claude app. */
+    /** The Claude pet's newest reply (this app's pet.LastReply); else the Claude app. */
     private static void openClaudeReply(Context ctx) {
-        Intent i = new Intent().setClassName("dev.gitesh.pokepet", "dev.gitesh.pokepet.LastReply");
+        Intent i = new Intent().setClassName("dev.gitesh.sbmods", "dev.gitesh.sbmods.pet.LastReply");
         if (ctx.getPackageManager().resolveActivity(i, 0) != null) open(ctx, i);
         else openPackage(ctx, "com.anthropic.claude");
     }
