@@ -99,7 +99,7 @@ final class BackChip {
             nb = id == 0 ? null : c.getRootView().findViewById(id);
             notifBox = new java.lang.ref.WeakReference<>(nb);
         }
-        if (lb != null && capsuleShown(lb) && c.getWidth() > 0) {
+        if (lb != null && capsuleSteady(lb) && c.getWidth() > 0) {
             float d = c.getResources().getDisplayMetrics().density;
             int overlap = Math.round(11 * d);
             int[] a = la, b = lb2;
@@ -147,16 +147,33 @@ final class BackChip {
     /** Is a live-activity capsule really on screen? Samsung can keep the empty box (width > 0) after its content is gone. */
     static boolean capsuleShown(View lb) {
         if (lb == null || lb.getWidth() <= 12 || !lb.isShown() || lb.getAlpha() < 0.1f) return false;
-        View v = lb; int guard = 0;
-        while (v instanceof ViewGroup && ((ViewGroup) v).getChildCount() > 0 && guard++ < 8) {
-            View first = null;
-            ViewGroup g = (ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) { View c = g.getChildAt(i); if (c.getVisibility() == View.VISIBLE) { first = c; break; } }
-            if (first == null) return false;      // every child gone: the box is empty
-            if (first.getAlpha() < 0.1f) return false;
-            v = first;
-        }
-        return v.getWidth() > 0;
+        return drawsSomething(lb, 0);
+    }
+
+    /** Any visible, non-transparent leaf with a size somewhere below v. One UI's capsule items have zero-width parts
+     *  (e.g. capsule_item_noti_expanded_info) next to the icon and title, so following only the first child was wrong. */
+    private static boolean drawsSomething(View v, int depth) {
+        if (v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.1f) return false;
+        if (!(v instanceof ViewGroup) || ((ViewGroup) v).getChildCount() == 0) return v.getWidth() > 0 && v.getHeight() > 0;
+        if (depth >= 8) return v.getWidth() > 0;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) if (drawsSomething(g.getChildAt(i), depth + 1)) return true;
+        return false;
+    }
+
+    /**
+     * capsuleShown() with hysteresis. One UI's capsule is a RecyclerView that rebinds / animates its item every few seconds
+     * (text, then expanded info, then text): for a frame or two the item is missing or transparent. Reacting to that
+     * flipped Merge off and on about every 1.5 s (the back pill and notification icons jumped). The capsule now counts as
+     * gone only when its box itself is gone, or after it has looked empty for 1.5 s.
+     */
+    private long capSeenAt;
+
+    private boolean capsuleSteady(View lb) {
+        long now = SystemClock.uptimeMillis();
+        if (capsuleShown(lb)) { capSeenAt = now; return true; }
+        boolean boxUp = lb != null && lb.isShown() && lb.getWidth() > 12 && lb.getAlpha() >= 0.1f;
+        return boxUp && capSeenAt != 0 && now - capSeenAt < 1500;
     }
 
     private View liveBox() {
@@ -283,7 +300,7 @@ final class BackChip {
         if (chip == null || screenOff) return;   // nothing runs with the screen off; SCREEN_ON catches up once
         Config cfg = owner.config();
         if (!cfg.backEnabled || cfg.backLive == 0) { lastLive = false; return; }
-        boolean cap = capsuleShown(liveBox());
+        boolean cap = capsuleSteady(liveBox());
         boolean now = cap || liveActive(chip.getContext());
         if (now != lastLive || cap != lastCap) { lastLive = now; update(); }
     }
@@ -523,7 +540,7 @@ final class BackChip {
             if (now - lastCapCheck > 250) {
                 lastCapCheck = now;
                 View lbc = liveBox();
-                boolean cap = capsuleShown(lbc);
+                boolean cap = capsuleSteady(lbc);
                 if (cap != lastCap) { lastCap = cap; main.post(this::update); }
             }
         }
@@ -601,7 +618,7 @@ final class BackChip {
                 // Any live activity counts: music (media session) or whatever Samsung is showing as a capsule right now
                 // (timer, stopwatch, call, navigation, delivery ...).
                 View lbx = liveBox();
-                lastCap = capsuleShown(lbx);
+                lastCap = capsuleSteady(lbx);
                 lastLive = cfg.backLive != 0 && (lastCap || liveActive(ctx));
                 if (label != null && cfg.backLive == 2 && lastLive) label = null;   // "Hide": the live activity gets the room
                 // Stack / Merge only engage when Samsung really shows a live-activity capsule right now
