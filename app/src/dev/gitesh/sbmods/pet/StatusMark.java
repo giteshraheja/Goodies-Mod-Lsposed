@@ -29,7 +29,7 @@ final class StatusMark {
         last = key;
         try {
             c.sendBroadcast(new Intent(Config.ACTION_CLAUDE).setPackage("com.android.systemui")
-                .putExtra("state", state).putExtra("since", since), Config.PERM);
+                .putExtra("state", state).putExtra("since", since));   // SystemUI checks that we hold Config.PERM
         } catch (Throwable ignored) {}
     }
 
