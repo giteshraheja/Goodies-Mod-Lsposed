@@ -175,6 +175,13 @@ final class TapActions {
     }
 
     /** Opens an installed app by package name; says so when it isn't there. */
+    /** PokéPet's newest Claude reply (dev.gitesh.pokepet/.LastReply); without PokéPet, the Claude app. */
+    private static void openClaudeReply(Context ctx) {
+        Intent i = new Intent().setClassName("dev.gitesh.pokepet", "dev.gitesh.pokepet.LastReply");
+        if (ctx.getPackageManager().resolveActivity(i, 0) != null) open(ctx, i);
+        else openPackage(ctx, "com.anthropic.claude");
+    }
+
     private static void openPackage(Context ctx, String pkg) {
         Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) { toast(ctx, "That app isn’t installed"); return; }
@@ -255,6 +262,7 @@ final class TapActions {
                 case Config.ACT_HZ_OFF: if (Global.hzSet(ctx, 0)) toast(ctx, hzSaid(ctx, 0)); break;
                 case Config.ACT_SAVE_NOW: toast(ctx, ScreenSaver.saveNow(ctx) ? "Maximum saving on until the screen comes on" : "Maximum saving off"); break;
                 case Config.ACT_WEATHER: openPackage(ctx, dev.gitesh.sbmods.Weather.APP); break;
+                case Config.ACT_CLAUDE_REPLY: openClaudeReply(ctx); break;
                 default: break;
             }
             Log.i("performed action " + action);

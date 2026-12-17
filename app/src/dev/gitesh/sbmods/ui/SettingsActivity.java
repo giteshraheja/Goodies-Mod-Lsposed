@@ -91,7 +91,8 @@ public final class SettingsActivity extends Activity {
             {"Open", new int[]{Config.ACT_FINDER, Config.ACT_BATTERY_USAGE, Config.ACT_INTERNET, Config.ACT_CAMERA,
                     Config.ACT_ALARMS, Config.ACT_TIMER, Config.ACT_CALENDAR, Config.ACT_CALCULATOR,
                     Config.ACT_SETTINGS, Config.ACT_APP, Config.ACT_ROUTINES, Config.ACT_NOTES, Config.ACT_GALLERY,
-                    Config.ACT_MESSAGES, Config.ACT_CHROME, Config.ACT_MAPS, Config.ACT_REMINDERS, Config.ACT_WEATHER}},
+                    Config.ACT_MESSAGES, Config.ACT_CHROME, Config.ACT_MAPS, Config.ACT_REMINDERS, Config.ACT_WEATHER,
+                    Config.ACT_CLAUDE_REPLY}},
     };
     static {
         ACT_LABEL[Config.ACT_NONE] = "Do nothing";
@@ -133,6 +134,7 @@ public final class SettingsActivity extends Activity {
         ACT_LABEL[Config.ACT_HZ_OFF] = "Screen top speed: no cap";
         ACT_LABEL[Config.ACT_SAVE_NOW] = "Maximum saving until the screen is on";
         ACT_LABEL[Config.ACT_WEATHER] = "Samsung Weather";
+        ACT_LABEL[Config.ACT_CLAUDE_REPLY] = "Last Claude reply (PokéPet)";
     }
     private static final String[] ITEM_TITLES = {"Battery icon", "Clock", "Temperature", "Front camera hole", "Wi-Fi icon", "Mobile signal icon", "Weather"};
     private static final String[] GESTURE_TITLES = {"Tap", "Double-tap", "Long-press"};

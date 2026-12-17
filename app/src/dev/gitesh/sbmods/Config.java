@@ -52,8 +52,8 @@ public final class Config {
             ACT_SCREENSHOT = 24, ACT_BRIGHT_UP = 25, ACT_BRIGHT_DOWN = 26,
             ACT_ROUTINES = 27, ACT_NOTES = 28, ACT_GALLERY = 29,
             ACT_MESSAGES = 30, ACT_CHROME = 31, ACT_MAPS = 32, ACT_REMINDERS = 33, ACT_AUTO_BRIGHT = 34,
-            ACT_HZ_NEXT = 35, ACT_HZ_OFF = 36, ACT_SAVE_NOW = 37, ACT_WEATHER = 38;
-    public static final int ACT_MAX = 38;
+            ACT_HZ_NEXT = 35, ACT_HZ_OFF = 36, ACT_SAVE_NOW = 37, ACT_WEATHER = 38, ACT_CLAUDE_REPLY = 39;
+    public static final int ACT_MAX = 39;
     public static final int SLOTS = 21; // 7 items x 3 gestures
     /** Short action names (index = ACT_*), shared by the app and the status bar tips. */
     public static final String[] ACT_NAMES = {"Nothing", "Power saving", "Battery usage", "Alarms", "Calendar",
@@ -62,7 +62,7 @@ public final class Config {
             "Notification panel", "Camera", "Timer", "Calculator", "Internet panel", "An app…", "Samsung Finder", "Close background apps",
             "Screenshot", "Brightness up", "Brightness down", "Modes and Routines", "Samsung Notes", "Gallery",
             "Messages", "Chrome", "Maps", "Reminders", "Auto brightness",
-            "Screen top speed", "Screen speed: no cap", "Maximum saving", "Samsung Weather"};
+            "Screen top speed", "Screen speed: no cap", "Maximum saving", "Samsung Weather", "Last Claude reply"};
     /** Gesture slots: item x gesture. Index = item * 3 + gesture. */
     public static final String[] ITEMS = {"battery", "clock", "temp", "camera hole", "wifi", "mobile signal", "weather"};
     public static final String[] GESTURES = {"Tap", "Double-tap", "Long-press"};
