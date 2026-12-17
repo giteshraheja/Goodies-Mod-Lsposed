@@ -15,25 +15,35 @@ final class ClaudeMark {
     static String state = "";      // need / error / limit / done / work / ""
     static long since;             // working: start (ms)
     static long at;                // when the state arrived
+    static boolean show;           // draw it next to the clock (off when the user picked Samsung's live pill instead)
+    static String label = "";      // e.g. reset time for "limit"
 
-    static void set(String s, long start) {
+    static void set(String s, long start, boolean visible, String lbl) {
         state = s == null ? "" : s;
         since = start;
+        show = visible;
+        label = lbl == null ? "" : lbl;
         at = System.currentTimeMillis();
+    }
+
+    /** Something Claude-related waits for you: a clock tap opens it (whether or not the mark is drawn). */
+    static boolean tapActive() {
+        String s = state;
+        return (s.equals("need") || s.equals("done") || s.equals("error") || s.equals("limit")) && System.currentTimeMillis() - at < 30 * 60_000L;
     }
 
     /** " ⚡" etc., or null when there is nothing to show. */
     static CharSequence text() {
         long now = System.currentTimeMillis();
         String s = state;
-        if (s.isEmpty()) return null;
+        if (s.isEmpty() || !show) return null;
         if (!"work".equals(s) && now - at > 30 * 60_000L) return null;      // stale marks fade out after 30 min
         if ("work".equals(s) && now - since > 3 * 3600_000L) return null;
         String g; int color;
         switch (s) {
             case "need": g = "⚡"; color = 0xFFFF5A3C; break;
             case "error": g = "✖"; color = 0xFFFF6B6B; break;
-            case "limit": g = "⌛"; color = 0xFFFFB020; break;
+            case "limit": g = "⌛" + label; color = 0xFFFFB020; break;
             case "done": g = "✓"; color = 0xFF51CF66; break;
             case "work": {
                 long m = (now - since) / 60_000L;

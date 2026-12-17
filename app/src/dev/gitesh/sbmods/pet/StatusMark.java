@@ -11,7 +11,9 @@ final class StatusMark {
     static void push(Context c) {
         String state = "";
         long since = 0;
-        if (Prefs.get(c).getBoolean(Prefs.MARK, true)) {
+        boolean show = Prefs.get(c).getBoolean(Prefs.MARK, false);
+        String label = "";
+        {
             PetService s = PetService.inst;
             boolean need = false, err = false, lim = false, done = false;
             if (s != null && s.overlay() != null) for (Ev e : s.overlay().unread.values()) {
@@ -23,13 +25,15 @@ final class StatusMark {
             if (s != null) for (Object[] w : s.workingNow()) { long st = (Long) w[1]; if (since == 0 || st < since) since = st; }
             state = need ? "need" : err ? "error" : lim ? "limit" : since > 0 ? "work" : done ? "done" : "";
             if (!"work".equals(state)) since = 0;
+            Accounts.U u = Accounts.current(c);
+            if ("limit".equals(state) && u != null && u.r5 > 0) label = Accounts.resetText(c, u.r5);
         }
-        String key = state + "|" + since;
+        String key = state + "|" + since + "|" + show + "|" + label;
         if (key.equals(last)) return;
         last = key;
         try {
             c.sendBroadcast(new Intent(Config.ACTION_CLAUDE).setPackage("com.android.systemui")
-                .putExtra("state", state).putExtra("since", since));   // SystemUI checks that we hold Config.PERM
+                .putExtra("state", state).putExtra("since", since).putExtra("show", show).putExtra("label", label));   // SystemUI checks that we hold Config.PERM
         } catch (Throwable ignored) {}
     }
 

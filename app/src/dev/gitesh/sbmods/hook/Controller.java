@@ -1176,7 +1176,7 @@ public final class Controller {
                     startPolling();
                     restartClockTick();
                 } else if (Config.ACTION_CLAUDE.equals(a)) {
-                    ClaudeMark.set(i.getStringExtra("state"), i.getLongExtra("since", 0));
+                    ClaudeMark.set(i.getStringExtra("state"), i.getLongExtra("since", 0), i.getBooleanExtra("show", true), i.getStringExtra("label"));
                     if (!disabled) refreshClock();
                 } else if (Config.ACTION_TOAST.equals(a)) {   // "3, 2, 1" before the assistant drives the screen (status bar toasts are never blocked)
                     String t = i.getStringExtra("t");

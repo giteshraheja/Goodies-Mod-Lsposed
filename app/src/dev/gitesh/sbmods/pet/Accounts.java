@@ -19,8 +19,15 @@ final class Accounts {
 
     static void update(Context c, String name, int h5, int d7, long r5, long r7) {
         if (name == null || name.isEmpty()) name = "default";
-        Prefs.get(c).edit().putString(P + name, h5 + "," + d7 + "," + r5 + "," + r7 + "," + System.currentTimeMillis())
-            .putString("acct_current", name).apply();
+        SharedPreferences p = Prefs.get(c);
+        String pk = "peak:" + Usage.today();
+        SharedPreferences.Editor ed = p.edit().putString(P + name, h5 + "," + d7 + "," + r5 + "," + r7 + "," + System.currentTimeMillis())
+            .putString("acct_current", name);
+        if (h5 > p.getInt(pk, -1)) {                       // today's 5-hour peak, for the nightly recap
+            for (String k : p.getAll().keySet()) if (k.startsWith("peak:") && !k.equals(pk)) ed.remove(k);
+            ed.putInt(pk, h5);
+        }
+        ed.apply();
     }
 
     static List<U> all(Context c) {

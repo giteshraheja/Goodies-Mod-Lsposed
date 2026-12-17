@@ -47,13 +47,23 @@ final class Chip {
         }
     }
 
-    static String shortText(Ev ev, int n) {
+    static String shortText(Context c, Ev ev, int n) {
         String t = ev.text.isEmpty() ? ev.label() : ev.text;
         if (ev.needsYou()) t = "! " + t;
         else if (Ev.ERROR.equals(ev.state)) t = "✖ " + t;
-        else if (Ev.LIMIT.equals(ev.state)) t = "⌛ limit";
+        else if (Ev.LIMIT.equals(ev.state)) {                     // the pill says when the limit resets
+            Accounts.U u = Accounts.current(c);
+            t = u != null && u.r5 > 0 ? "⌛ " + Accounts.resetText(c, u.r5) : "⌛ limit";
+            return t;
+        }
         t = t.trim();
         return t.length() <= n ? t : t.substring(0, n).trim() + "…";
+    }
+
+    /** Samsung's live pill, unless the user chose the clock mark instead (one status in the bar, never two). */
+    private static void promote(Context c, Notification.Builder b, String shortText) {
+        if (Prefs.get(c).getBoolean(Prefs.MARK, false)) return;
+        promote(b, shortText);
     }
 
     private static void promote(Notification.Builder b, String shortText) {
@@ -113,7 +123,7 @@ final class Chip {
         }
         Bitmap big = bitmap(sprite);
         if (big != null) b.setLargeIcon(big);
-        promote(b, shortText(ev, p.getInt(Prefs.CHIP_LEN, 10)));
+        promote(c, b, shortText(c, ev, p.getInt(Prefs.CHIP_LEN, 10)));
         try { nm.notify(ev.ask != null ? askId(ev.ask) : ID, b.build()); } catch (Throwable ignored) {}
     }
 
@@ -140,7 +150,7 @@ final class Chip {
             .setContentIntent(openIntent(c, ev));
         Bitmap big = bitmap(Pets.load(c, Prefs.get(c).getInt(Prefs.DEX, 25), Prefs.get(c).getBoolean(Prefs.SHINY, false)));
         if (big != null) b.setLargeIcon(big);
-        promote(b, null);
+        promote(c, b, null);
         try { c.getSystemService(NotificationManager.class).notify(workId(ev.sid), b.build()); } catch (Throwable ignored) {}
     }
 

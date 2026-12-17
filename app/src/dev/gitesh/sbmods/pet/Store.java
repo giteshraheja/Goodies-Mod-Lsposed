@@ -15,7 +15,7 @@ import java.util.Map;
 /** Full replies for the viewer and the history list: files/replies/<id>.txt, newest 30 kept. Live events (with intents) in memory. */
 final class Store {
     static final Map<String, Ev> live = new HashMap<>();
-    private static final int KEEP = 30;
+    static final int KEEP = 200;   // a busy day of replies, for the nightly recap and history
 
     static File dir(Context c) {
         File d = new File(c.getFilesDir(), "replies");
@@ -33,7 +33,8 @@ final class Store {
             }
         }
         try {
-            String head = e.state + "\t" + e.src + "\t" + e.title.replace('\t', ' ') + "\t" + (e.pkg == null ? "" : e.pkg) + "\t" + e.at + "\t" + e.sid + "\n";
+            String head = e.state + "\t" + e.src + "\t" + e.title.replace('\t', ' ') + "\t" + (e.pkg == null ? "" : e.pkg) + "\t" + e.at + "\t" + e.sid
+                + "\t" + (e.change == null ? "" : e.change) + "\n";
             try (FileOutputStream o = new FileOutputStream(new File(dir(c), e.id + ".txt"))) {
                 o.write((head + e.full).getBytes(StandardCharsets.UTF_8));
             }
@@ -54,7 +55,9 @@ final class Store {
             String s = new String(b, StandardCharsets.UTF_8);
             int nl = s.indexOf('\n');
             String[] h = s.substring(0, nl).split("\t", -1);
-            return new Ev(h[0], h[1], h[2], s.substring(nl + 1), h[3].isEmpty() ? null : h[3], null, null, h.length > 5 ? h[5] : null, Long.parseLong(h[4]));
+            Ev e = new Ev(h[0], h[1], h[2], s.substring(nl + 1), h[3].isEmpty() ? null : h[3], null, null, h.length > 5 ? h[5] : null, Long.parseLong(h[4]));
+            if (h.length > 6 && !h[6].isEmpty()) e.change = h[6];
+            return e;
         } catch (Exception e) { return null; }
     }
 

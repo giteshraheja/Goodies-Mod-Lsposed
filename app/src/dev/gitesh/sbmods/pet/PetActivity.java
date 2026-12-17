@@ -174,7 +174,7 @@ public class PetActivity extends Activity {
         bc.addView(slider("Letters in the status bar", Prefs.CHIP_LEN, 4, 20, 10, ""));
         bc.addView(slider("Status bar text stays for", Prefs.CHIP_SEC, 10, 120, 30, "s"));
         bc.addView(slider("Speech bubble stays for", Prefs.BUBBLE_SEC, 3, 20, 8, "s"));
-        bc.addView(sw("Claude mark next to the clock (⚡ needs you · ⏳ working · ✓ reply · ✖ error)", Prefs.MARK, true, on -> {
+        bc.addView(sw("Use a mark after the clock (⚡ ⏳ ✓) instead of Samsung's live pill", Prefs.MARK, false, on -> {
             p.edit().putBoolean(Prefs.MARK, on).apply();
             StatusMark.push(this);
         }));
@@ -223,6 +223,19 @@ public class PetActivity extends Activity {
             });
             tmc.addView(t);
         }
+
+        LinearLayout rc = card("Nightly recap");
+        rc.addView(sw("\"Today with Claude\" card in the evening (replies per project, lines changed, usage peak)", Prefs.RECAP, true, on -> {
+            p.edit().putBoolean(Prefs.RECAP, on).apply(); Recap.schedule(this);
+        }));
+        LinearLayout rr = row();
+        Button at = button("", v -> {});
+        Runnable atLabel = () -> at.setText("At " + hhmm(p.getInt(Prefs.RECAP_AT, 21 * 60)));
+        atLabel.run();
+        at.setOnClickListener(v -> time(Prefs.RECAP_AT, 21 * 60, () -> { atLabel.run(); Recap.schedule(this); }));
+        rr.addView(at);
+        rr.addView(button("Show today's now", v -> { Recap.post(this); android.widget.Toast.makeText(this, Recap.today(this) == null ? "Nothing yet today" : "Posted", android.widget.Toast.LENGTH_SHORT).show(); }));
+        rc.addView(rr);
 
         LinearLayout qc = card("Quiet hours");
         qc.addView(sw("Pet naps: no bubble, sound or status bar text (Yes / No questions still show)", Prefs.QH, false, null));

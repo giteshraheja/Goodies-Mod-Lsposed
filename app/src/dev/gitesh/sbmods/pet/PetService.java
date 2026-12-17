@@ -63,6 +63,7 @@ public class PetService extends NotificationListenerService implements SharedPre
             screenRegistered = true;
         }
         BoardWidget.update(this); StatusMark.push(this);
+        Recap.schedule(this);
     }
 
     @Override public void onListenerDisconnected() {

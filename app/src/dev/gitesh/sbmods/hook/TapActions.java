@@ -40,6 +40,7 @@ import dev.gitesh.sbmods.Config;
  * Double-tap only delays a single tap when a double-tap action is actually set.
  */
 final class TapActions {
+    private static final int CLOCK = 1;   // Config.ITEMS index
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private final Controller owner;
@@ -70,6 +71,7 @@ final class TapActions {
     void unbind() { cancel(); target = new WeakReference<>(null); }
 
     boolean wants(Config c) {
+        if (item == CLOCK && ClaudeMark.tapActive()) return true;   // a Claude reply / question waits: the clock opens it
         return act(c, 0) != Config.ACT_NONE || act(c, 1) != Config.ACT_NONE || act(c, 2) != Config.ACT_NONE;
     }
 
@@ -97,7 +99,7 @@ final class TapActions {
         View v = target.get();
         if (longFired || v == null) return;
         Config c = owner.config();
-        if (act(c, 1) == Config.ACT_NONE) { run(v, 0); return; }
+        if (act(c, 1) == Config.ACT_NONE || (item == CLOCK && ClaudeMark.tapActive())) { run(v, 0); return; }
         if (pendingTap != null) { cancelPending(); run(v, 1); return; }
         pendingTap = () -> { pendingTap = null; run(v, 0); };
         MAIN.postDelayed(pendingTap, ViewConfiguration.getDoubleTapTimeout());
@@ -122,6 +124,7 @@ final class TapActions {
         Config c = owner.config();
         int slot = item * 3 + gesture;
         int action = c.action(slot);
+        if (item == CLOCK && gesture == 0 && ClaudeMark.tapActive()) action = Config.ACT_CLAUDE_REPLY;
         try {
             Log.i(name + " gesture " + gesture + " action " + action);
             if (action == Config.ACT_NONE) return false;
